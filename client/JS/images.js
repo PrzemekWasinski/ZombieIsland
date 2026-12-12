@@ -125,10 +125,10 @@ export const sprites = {
 	"Blue Orc-hurt": ["../assets/enemies/orcs/blue-orc/hurt.png", 64, 6],
 	"Blue Orc-walk": ["../assets/enemies/orcs/blue-orc/walk.png", 64, 6],
 
-	"Orc Worrior-attack": ["../assets/enemies/orcs/orc-worrior/attack.png", 64, 8],
-	"Orc Worrior-death": ["../assets/enemies/orcs/orc-worrior/death.png", 64, 8],
-	"Orc Worrior-hurt": ["../assets/enemies/orcs/orc-worrior/hurt.png", 64, 6],
-	"Orc Worrior-walk": ["../assets/enemies/orcs/orc-worrior/walk.png", 64, 6],
+	"Orc Warrior-attack": ["../assets/enemies/orcs/orc-worrior/attack.png", 64, 8],
+	"Orc Warrior-death": ["../assets/enemies/orcs/orc-worrior/death.png", 64, 8],
+	"Orc Warrior-hurt": ["../assets/enemies/orcs/orc-worrior/hurt.png", 64, 6],
+	"Orc Warrior-walk": ["../assets/enemies/orcs/orc-worrior/walk.png", 64, 6],
 
 	//Skeletons
 	"Skeleton-attack": ["../assets/enemies/skeletons/skeleton/attack.png", 64, 9],
@@ -141,10 +141,10 @@ export const sprites = {
 	"Golden Skeleton-hurt": ["../assets/enemies/skeletons/golden-skeleton/hurt.png", 64, 4],
 	"Golden Skeleton-walk": ["../assets/enemies/skeletons/golden-skeleton/walk.png", 64, 6],
 
-	"Skeleton Worrior-attack": ["../assets/enemies/skeletons/skeleton-worrior/attack.png", 64, 9],
-	"Skeleton Worrior-death": ["../assets/enemies/skeletons/skeleton-worrior/death.png", 64, 6],
-	"Skeleton Worrior-hurt": ["../assets/enemies/skeletons/skeleton-worrior/hurt.png", 64, 4],
-	"Skeleton Worrior-walk": ["../assets/enemies/skeletons/skeleton-worrior/walk.png", 64, 6],
+	"Skeleton Warrior-attack": ["../assets/enemies/skeletons/skeleton-worrior/attack.png", 64, 9],
+	"Skeleton Warrior-death": ["../assets/enemies/skeletons/skeleton-worrior/death.png", 64, 6],
+	"Skeleton Warrior-hurt": ["../assets/enemies/skeletons/skeleton-worrior/hurt.png", 64, 4],
+	"Skeleton Warrior-walk": ["../assets/enemies/skeletons/skeleton-worrior/walk.png", 64, 6],
 
 	//Slimes
 	"Crystal Slime-attack": ["../assets/enemies/slimes/crystal-slime/attack.png", 64, 9],
@@ -152,32 +152,32 @@ export const sprites = {
 	"Crystal Slime-hurt": ["../assets/enemies/slimes/crystal-slime/hurt.png", 64, 5],
 	"Crystal Slime-walk": ["../assets/enemies/slimes/crystal-slime/walk.png", 64, 8],
 
-	"Electric Slime-attack": ["../assets/enemies/slimes/electric-slime/attack.png", 64, 9],
+	"Electric Slime-attack": ["../assets/enemies/slimes/electric-slime/attack.png", 64, 10],
 	"Electric Slime-death": ["../assets/enemies/slimes/electric-slime/death.png", 64, 10],
 	"Electric Slime-hurt": ["../assets/enemies/slimes/electric-slime/hurt.png", 64, 5],
 	"Electric Slime-walk": ["../assets/enemies/slimes/electric-slime/walk.png", 64, 8],
 
-	"Fire Slime-attack": ["../assets/enemies/slimes/fire-slime/attack.png", 64, 9],
+	"Fire Slime-attack": ["../assets/enemies/slimes/fire-slime/attack.png", 64, 10],
 	"Fire Slime-death": ["../assets/enemies/slimes/fire-slime/death.png", 64, 10],
 	"Fire Slime-hurt": ["../assets/enemies/slimes/fire-slime/hurt.png", 64, 5],
 	"Fire Slime-walk": ["../assets/enemies/slimes/fire-slime/walk.png", 64, 8],
 
-	"Ghost Slime-attack": ["../assets/enemies/slimes/ghost-slime/attack.png", 64, 9],
+	"Ghost Slime-attack": ["../assets/enemies/slimes/ghost-slime/attack.png", 64, 11],
 	"Ghost Slime-death": ["../assets/enemies/slimes/ghost-slime/death.png", 64, 10],
 	"Ghost Slime-hurt": ["../assets/enemies/slimes/ghost-slime/hurt.png", 64, 5],
 	"Ghost Slime-walk": ["../assets/enemies/slimes/ghost-slime/walk.png", 64, 8],
 
-	"Green Slime-attack": ["../assets/enemies/slimes/green-slime/attack.png", 64, 9],
+	"Green Slime-attack": ["../assets/enemies/slimes/green-slime/attack.png", 64, 10],
 	"Green Slime-death": ["../assets/enemies/slimes/green-slime/death.png", 64, 10],
 	"Green Slime-hurt": ["../assets/enemies/slimes/green-slime/hurt.png", 64, 5],
 	"Green Slime-walk": ["../assets/enemies/slimes/green-slime/walk.png", 64, 8],
 
-	"Hell Slime-attack": ["../assets/enemies/slimes/hell-slime/attack.png", 64, 9],
+	"Hell Slime-attack": ["../assets/enemies/slimes/hell-slime/attack.png", 64, 10],
 	"Hell Slime-death": ["../assets/enemies/slimes/hell-slime/death.png", 64, 10],
 	"Hell Slime-hurt": ["../assets/enemies/slimes/hell-slime/hurt.png", 64, 5],
 	"Hell Slime-walk": ["../assets/enemies/slimes/hell-slime/walk.png", 64, 8],
 
-	"Ice Slime-attack": ["../assets/enemies/slimes/ice-slime/attack.png", 64, 9],
+	"Ice Slime-attack": ["../assets/enemies/slimes/ice-slime/attack.png", 64, 10],
 	"Ice Slime-death": ["../assets/enemies/slimes/ice-slime/death.png", 64, 10],
 	"Ice Slime-hurt": ["../assets/enemies/slimes/ice-slime/hurt.png", 64, 5],
 	"Ice Slime-walk": ["../assets/enemies/slimes/ice-slime/walk.png", 64, 8],

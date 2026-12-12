@@ -1,3 +1,4 @@
+import { shops } from "../config/shop.js";
 import { config } from "../config/config.js";
 import { players, getNextDropID, getNextEnemyID } from "./state.js";
 import { getItemValue } from "../config/items.js";
@@ -6,16 +7,195 @@ const size = config.TILE_SIZE;
 const halfWidth = config.PLAYER_HITBOX_WIDTH / 2;
 const halfHeight = config.PLAYER_HITBOX_HEIGHT / 2;
 
+const shopTiles = {
+    1000: { name: "Sell Shop", prompt: "sell items" },
+    1001: shops.SHOP1,
+    1002: shops.POTION_SHOP
+};
+
+const directions = [
+    { x: 0, y: -1, name: "up" },
+    { x: 0, y: 1, name: "down" },
+    { x: -1, y: 0, name: "left" },
+    { x: 1, y: 0, name: "right" }
+];
+
+function isBoatTile(tile) {
+    if (tile === 0) return true;
+    //Shoreline sprites have water underneath
+    return tile >= 100 && tile <= 411 && tile % 100 <= 11;
+}
+
+const boatCellSize = size / 4;
+
+function boatCellBlocked(map, x, y) {
+    const tile = map[Math.floor(y / 4)]?.[Math.floor(x / 4)];
+    if (tile === 0) return false;
+    if (!isBoatTile(tile)) return true;
+
+    const left = x % 4 === 0;
+    const right = x % 4 === 3;
+    const top = y % 4 === 0;
+    const bottom = y % 4 === 3;
+
+    //Each biome uses the same shoreline shapes
+    switch (tile % 100) {
+        case 0: return bottom;
+        case 1: return bottom && left;
+        case 2: return left;
+        case 3: return top && left;
+        case 4: return top;
+        case 5: return top && right;
+        case 6: return right;
+        case 7: return bottom && right;
+        case 8: return top || right;
+        case 9: return bottom || right;
+        case 10: return bottom || left;
+        case 11: return top || left;
+    }
+}
+
+export function getOccupiedTiles(objects, map) {
+    const occupied = new Set();
+    for (const id in objects) {
+        const object = objects[id];
+        occupied.add(object.mapY * map[0].length + object.mapX);
+    }
+    return occupied;
+}
+
+export function getInteraction(player, map, occupied) {
+    if (!player.inBoat) {
+        for (let y = player.mapY - 1; y <= player.mapY + 1; y++) {
+            for (let x = player.mapX - 1; x <= player.mapX + 1; x++) {
+                const shop = shopTiles[map[y]?.[x]];
+                if (shop) return { shop, prompt: shop.prompt ?? "open " + shop.name };
+            }
+        }
+    }
+
+    let destination = null;
+    for (const direction of directions) {
+        const x = player.mapX + direction.x;
+        const y = player.mapY + direction.y;
+        const tile = map[y]?.[x];
+        if (player.inBoat) {
+            if (!config.PASSABLE_TILES.includes(tile)) continue;
+            if (occupied.has(y * map[0].length + x)) continue;
+        } else if (!isBoatTile(tile)) {
+            continue;
+        }
+
+        if (!destination || direction.name === player.direction) {
+            destination = { x, y, prompt: player.inBoat ? "leave the boat" : "board the boat" };
+        }
+    }
+    return destination;
+}
+
+export function changeBoatState(player, destination, map) {
+    player.inBoat = !player.inBoat;
+    player.mapX = destination.x;
+    player.mapY = destination.y;
+    if (player.inBoat) {
+        placeBoat(player, map);
+        return;
+    }
+    player.pixelX = (destination.x + 0.5) * size;
+    player.pixelY = (destination.y + 0.5) * size;
+    player.targetX = player.pixelX;
+    player.targetY = player.pixelY;
+}
+
+export function placeBoat(player, map) {
+    const x = player.mapX * 4;
+    const y = player.mapY * 4;
+    const offset = boatCellSize / 2;
+    const landLeft = boatCellBlocked(map, x, y + 1);
+    const landRight = boatCellBlocked(map, x + 3, y + 1);
+    const landTop = boatCellBlocked(map, x + 1, y);
+    const landBottom = boatCellBlocked(map, x + 1, y + 3);
+
+    player.pixelX = (player.mapX + 0.5) * size;
+    player.pixelY = (player.mapY + 0.5) * size;
+    if (landLeft) player.pixelX += offset;
+    if (landRight) player.pixelX -= offset;
+    if (landTop) player.pixelY += offset;
+    if (landBottom) player.pixelY -= offset;
+
+    //Avoid isolated corners
+    if (!landLeft && !landRight && !landTop && !landBottom) {
+        if (boatCellBlocked(map, x, y) || boatCellBlocked(map, x, y + 3)) player.pixelX += offset;
+        if (boatCellBlocked(map, x + 3, y) || boatCellBlocked(map, x + 3, y + 3)) player.pixelX -= offset;
+    }
+    player.targetX = player.pixelX;
+    player.targetY = player.pixelY;
+}
+
 export function overlapsTile(player, x, y) {
     const distanceX = Math.abs(player.pixelX - (x + 0.5) * size);
     const distanceY = Math.abs(player.pixelY - (y + 0.5) * size);
     return distanceX < size / 2 + halfWidth && distanceY < size / 2 + halfHeight;
 }
 
-export function movePlayer(player, dx, dy, map, occupiedTiles) {
+export function inCombatRange(player, enemy, reach) {
+    const dx = Math.abs(player.pixelX - enemy.pixelX);
+    const dy = Math.abs(player.pixelY - enemy.pixelY);
+    return dx <= reach && dy <= reach;
+}
+
+export function startKnockback(recipient, attacker, distance, now) {
+    if (recipient.health <= 0 || distance <= 0) {
+        recipient.knockback = null;
+        return;
+    }
+
+    let dx = recipient.pixelX - attacker.pixelX;
+    let dy = recipient.pixelY - attacker.pixelY;
+    if (dx === 0 && dy === 0) {
+        const facing = attacker.direction || "down";
+        if (facing.includes("left")) dx = -1;
+        if (facing.includes("right")) dx = 1;
+        if (facing.includes("up")) dy = -1;
+        if (facing.includes("down")) dy = 1;
+    }
+
+    const length = Math.hypot(dx, dy);
+    recipient.knockback = {
+        start: now,
+        progress: 0,
+        dx: distance * dx / length,
+        dy: distance * dy / length,
+        facing: recipient.direction || "down"
+    };
+}
+
+export function advanceKnockback(entity, now, map, occupiedTiles, isEnemy) {
+    const slide = entity.knockback;
+    const elapsed = now - slide.start;
+    const duration = isEnemy ? config.KNOCKBACK_DURATION_MS : config.PLAYER_KNOCKBACK_DURATION_MS;
+    const time = Math.min(1, elapsed / duration);
+    const progress = 1 - (1 - time) ** 2;
+    const step = progress - slide.progress;
+    slide.progress = progress;
+    const position = movePlayer(entity, slide.dx * step, slide.dy * step, map, occupiedTiles, isEnemy);
+    if (time === 1) {
+        entity.knockback = null;
+        position.newPixelX = Math.round(position.newPixelX * 1000000) / 1000000;
+        position.newPixelY = Math.round(position.newPixelY * 1000000) / 1000000;
+    }
+    return position;
+}
+
+export function movePlayer(player, dx, dy, map, occupiedTiles, isEnemy = false) {
+    const cellSize = player.inBoat ? boatCellSize : size;
+    const radiusX = player.inBoat ? 17 : halfWidth;
+    const radiusY = player.inBoat ? 21 : halfHeight;
+
     function blocked(x, y) {
+        if (isEnemy && x === 1009 && y >= 1299 && y <= 1301) return true;
+        if (player.inBoat) return boatCellBlocked(map, x, y);
         const tile = map[y]?.[x];
-        if (player.inBoat) return tile !== 0;
         if (!config.PASSABLE_TILES.includes(tile)) return true;
         return occupiedTiles.has(y * map[0].length + x);
     }
@@ -23,24 +203,26 @@ export function movePlayer(player, dx, dy, map, occupiedTiles) {
     function moveAxis(position, delta, crossPosition, horizontal) {
         if (delta === 0) return position;
 
-        const radius = horizontal ? halfWidth : halfHeight;
-        const crossRadius = horizontal ? halfHeight : halfWidth;
-        const first = Math.floor((crossPosition - crossRadius) / size);
-        const last = Math.ceil((crossPosition + crossRadius) / size) - 1;
+        const radius = horizontal ? radiusX : radiusY;
+        const crossRadius = horizontal ? radiusY : radiusX;
+        const first = Math.floor((crossPosition - crossRadius) / cellSize);
+        const last = Math.ceil((crossPosition + crossRadius) / cellSize) - 1;
         const direction = Math.sign(delta);
         const target = position + delta;
-        const edge = target + direction * radius;
+        const startEdge = position + direction * radius;
+        const endEdge = target + direction * radius;
 
-        //Check each tile crossed by the leading edge
-        let tile = Math.floor(position / size) + direction;
-        while (direction > 0 ? tile * size < edge : (tile + 1) * size > edge) {
+        //Check every cell entered by the leading edge
+        let tile = Math.floor(startEdge / cellSize);
+        if (direction < 0) tile = Math.ceil(startEdge / cellSize) - 1;
+        while (direction > 0 ? tile * cellSize < endEdge : (tile + 1) * cellSize > endEdge) {
             for (let cross = first; cross <= last; cross++) {
                 const x = horizontal ? tile : cross;
                 const y = horizontal ? cross : tile;
                 if (!blocked(x, y)) continue;
 
-                if (direction > 0) return Math.max(position, tile * size - radius);
-                return Math.min(position, (tile + 1) * size + radius);
+                if (direction > 0) return Math.max(position, tile * cellSize - radius);
+                return Math.min(position, (tile + 1) * cellSize + radius);
             }
             tile += direction;
         }
@@ -236,6 +418,9 @@ export function spawnEnemy(enemies, PASSABLE_TILES, MAP, enemyID, TILE_SIZE, bio
 		location: spawnLocation,
 		name: enemyStats.name,
 		damage: enemyStats.damage,
+		attackInterval: enemyStats.attackInterval,
+		nextAttackTime: 0,
+		knockbackDistance: enemyStats.knockbackDistance,
 		speed: enemyStats.speed,
 		level: enemyStats.level
 	};

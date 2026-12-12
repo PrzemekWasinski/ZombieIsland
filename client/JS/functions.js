@@ -8,6 +8,31 @@ const halfCanvasWidth = canvas.width / 2; //Half canvas width
 const halfCanvasHeight = canvas.height / 2; //Half canvas height
 const halfTileSize = tileSize / 2; //Half tile size
 
+const hitFlashDuration = 150;
+const flashCanvas = document.createElement("canvas");
+flashCanvas.width = 128;
+flashCanvas.height = 128;
+const flashContext = flashCanvas.getContext("2d");
+
+function drawCombatSprite(entity, image, sourceX, sourceY, size, x, y) {
+    const elapsed = performance.now() - entity.lastHitTime;
+    if (entity.lastHitTime === undefined || elapsed >= hitFlashDuration) {
+        ctx.drawImage(image, sourceX, sourceY, size, size, x, y, size, size);
+        return;
+    }
+
+    //Tint only the visible pixels of this frame
+    flashContext.clearRect(0, 0, size, size);
+    flashContext.drawImage(image, sourceX, sourceY, size, size, 0, 0, size, size);
+    flashContext.save();
+    flashContext.globalCompositeOperation = "source-atop";
+    flashContext.globalAlpha = 0.9 * (1 - elapsed / hitFlashDuration);
+    flashContext.fillStyle = "#ff2020";
+    flashContext.fillRect(0, 0, size, size);
+    flashContext.restore();
+    ctx.drawImage(flashCanvas, 0, 0, size, size, x, y, size, size);
+}
+
 function getTileOrigin(player) {
     const renderX = player.renderPixelX ?? player.pixelX;
     const renderY = player.renderPixelY ?? player.pixelY;
@@ -131,6 +156,10 @@ export function drawMap(currentPlayer, waterSprite, waterFrameIndex, waterFrameS
 }
 
 export function drawPlayer(player, isCurrentPlayer, currentPlayer, sprite) { //Draw player
+    if (player.knockbackFacing) {
+        player = { ...player, action: "idle", direction: player.knockbackFacing, frameIndex: 0 };
+        sprite = playerImages.idle;
+    }
     let screenX, screenY;
     if (isCurrentPlayer) { //You
         screenX = Math.round((canvas.width - tileSize) / 2);
@@ -181,11 +210,7 @@ export function drawPlayer(player, isCurrentPlayer, currentPlayer, sprite) { //D
         // Check if boat sprite is loaded
         if (boatImage && boatImage.complete && boatImage.naturalHeight > 0) {
             try {
-                ctx.drawImage(
-                    boatImage,
-                    sourceX, sourceY, frameSize, frameSize,
-                    screenX, screenY, frameSize, frameSize
-                );
+                drawCombatSprite(player, boatImage, sourceX, sourceY, frameSize, screenX, screenY);
             } catch (error) {
                 console.error('Failed to draw boat sprite:', error);
             }
@@ -222,20 +247,7 @@ export function drawPlayer(player, isCurrentPlayer, currentPlayer, sprite) { //D
         }
 
         try {
-            if (spriteSize == 128) {
-                ctx.drawImage(
-                    spritePath,
-                    sourceX, sourceY, frameWidth, frameHeight,
-                    screenX - 32, screenY - 32, frameWidth, frameHeight
-                );
-            } else {
-                ctx.drawImage(
-                    spritePath,
-                    sourceX, sourceY, frameWidth, frameHeight,
-                    screenX, screenY, frameWidth, frameHeight
-                );
-            }
-
+            drawCombatSprite(player, spritePath, sourceX, sourceY, spriteSize, screenX, screenY);
         } catch (error) {
             console.error('DrawImage failed:', error);
         }
@@ -346,20 +358,8 @@ export function drawEnemy(enemy, currentPlayer, sprite) {
     }
 
     try {
-        if (spriteSize == 128) {
-            ctx.drawImage(
-                spritePath,
-                sourceX, sourceY, frameWidth, frameHeight,
-                screenX - 32, screenY - 32, frameWidth, frameHeight
-            );
-        } else {
-            ctx.drawImage(
-                spritePath,
-                sourceX, sourceY, frameWidth, frameHeight,
-                screenX, screenY, frameWidth, frameHeight
-            );
-        }
-        
+        const offset = (spriteSize - tileSize) / 2;
+        drawCombatSprite(enemy, spritePath, sourceX, sourceY, spriteSize, screenX - offset, screenY - offset);
     } catch (error) {
         console.error('DrawImage failed:', error);
     }
@@ -669,6 +669,24 @@ export function drawShopInventory(inventory, playerSpeed, playerDamage, playerMa
             row++;
         }
     }
+}
+
+export function drawInteractionPrompt(prompt, isMobile) {
+    const message = (isMobile ? "Tap E to " : "Press E to ") + prompt;
+    ctx.save();
+    ctx.font = "bold 26px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const width = Math.ceil(ctx.measureText(message).width) + 48;
+    const left = Math.round((canvas.width - width) / 2);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
+    ctx.fillRect(left, 20, width, 54);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(left, 20, width, 54);
+    ctx.fillStyle = "#FFD700";
+    ctx.fillText(message, canvas.width / 2, 47);
+    ctx.restore();
 }
 
 export function drawHUD(player) {

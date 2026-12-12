@@ -1,7 +1,7 @@
 import { loadImages, sprites, playerImages, boatSprite } from "./images.js";
 import {
 	applyCameraZoom, drawMap, drawPlayer, drawEnemy, drawDrop, drawObject, drawInventory, isNearby,
-	drawHUD, drawShopInventory, drawChatBox, drawPickupNotifications, drawChatToggleButton,
+	drawInteractionPrompt, drawHUD, drawShopInventory, drawChatBox, drawPickupNotifications, drawChatToggleButton,
 	drawMinimap, drawMobileChatBox, drawMobileKeyboard
 } from "./functions.js"
 
@@ -274,6 +274,7 @@ export function startGame({ userId, token }) {
 		}
 	});
 
+	let attackCooldown = 250;
 	let playerId = null; //player ID (not userID)
 
 	let players = {}; //All players
@@ -344,9 +345,48 @@ export function startGame({ userId, token }) {
 		if (player.inBoat === undefined) player.inBoat = false;
 	}
 
+	function animateSwing(player, deltaTime) {
+		const frames = playerImages.attack[1];
+		const frameDuration = attackCooldown / frames;
+		player.frameTimer += deltaTime * 1000;
+		player.frameIndex = Math.min(frames - 1, Math.floor(player.frameTimer / frameDuration));
+	}
+
+	function updateEnemyAction(enemy, msg) {
+		if (enemy.action === "attack" && msg.action === "walk" && enemy.health > 0 && !enemy.knockedBack) {
+			enemy.pendingWalk = msg.direction || enemy.direction;
+			return;
+		}
+
+		if (msg.direction !== undefined) enemy.direction = msg.direction;
+		if (msg.action === undefined) return;
+		if (enemy.action !== msg.action || msg.action === "attack") {
+			enemy.frameIndex = 0;
+			enemy.frameTimer = 0;
+			enemy.pendingWalk = null;
+		}
+		enemy.action = msg.action;
+	}
+
+	function animateEnemyAttack(enemy, frameCount, deltaTime) {
+		const duration = 400;
+		enemy.frameTimer += deltaTime * 1000;
+		if (enemy.frameTimer < duration) {
+			enemy.frameIndex = Math.floor(enemy.frameTimer / duration * frameCount);
+			return;
+		}
+
+		enemy.action = enemy.pendingWalk ? "walk" : "rest";
+		if (enemy.pendingWalk) enemy.direction = enemy.pendingWalk;
+		enemy.pendingWalk = null;
+		enemy.frameIndex = 0;
+		enemy.frameTimer = 0;
+	}
+
 	function getEnemySprite(enemy) {
 		const isAlive = Math.floor(enemy.health) > 0;
-		const spriteKey = `${enemy.name}-${isAlive ? enemy.action : 'death'}`;
+		const action = enemy.action === "rest" ? "walk" : enemy.action;
+		const spriteKey = `${enemy.name}-${isAlive ? action : 'death'}`;
 		
 		if (!enemySpriteCache.has(spriteKey)) {
 			enemySpriteCache.set(spriteKey, sprites[spriteKey]);
@@ -381,6 +421,7 @@ export function startGame({ userId, token }) {
 
 		if ("init" === msg.type) { //Initial game setup
 			playerId = msg.id;
+			attackCooldown = msg.attackCooldown ?? attackCooldown;
 			if (msg.player) {
 				players[msg.id] = msg.player;
 				const player = players[msg.id];
@@ -477,6 +518,8 @@ export function startGame({ userId, token }) {
 				if (msg.gold !== undefined) player.gold = msg.gold;
 				if (msg.speed !== undefined) player.speed = msg.speed;
 				if (msg.damage !== undefined) player.damage = msg.damage;
+				if (msg.hit) player.lastHitTime = performance.now();
+				if (msg.knockbackFacing !== undefined) player.knockbackFacing = msg.knockbackFacing;
 				if (msg.direction !== undefined) player.direction = msg.direction;
 				if (msg.action !== undefined) {
 					// If this is the current player and they're attacking,
@@ -488,7 +531,7 @@ export function startGame({ userId, token }) {
 					const previousAction = player.action;
 					player.action = msg.action;
 					// Reset frame whenever action changes
-					if (previousAction !== msg.action) {
+					if (previousAction !== msg.action || msg.newSwing) {
 						player.frameIndex = 0;
 						player.frameTimer = 0;
 					}
@@ -517,6 +560,7 @@ export function startGame({ userId, token }) {
 
 				if (msg.id === playerId) {
 					if (msg.map) player.map = msg.map;
+					if (msg.interactionPrompt !== undefined) player.interactionPrompt = msg.interactionPrompt;
 					if (msg.inventory) {
 						// Detect new items for pickup notifications
 						for (const itemName in msg.inventory) {
@@ -565,6 +609,7 @@ export function startGame({ userId, token }) {
 						name: msg.name,
 						level: msg.level,
 						direction: msg.direction || "down",
+						knockedBack: msg.knockedBack,
 						action: msg.action || "idle",
 						frameIndex: 0,
 						frameTimer: 0
@@ -580,9 +625,10 @@ export function startGame({ userId, token }) {
 					if (msg.maxHealth !== undefined) enemy.maxHealth = msg.maxHealth;
 					if (msg.name !== undefined) enemy.name = msg.name;
 					if (msg.level !== undefined) enemy.level = msg.level;
-					if (msg.direction !== undefined) enemy.direction = msg.direction;
-					if (msg.action !== undefined) enemy.action = msg.action;
+					if (msg.knockedBack !== undefined) enemy.knockedBack = msg.knockedBack;
+					updateEnemyAction(enemy, msg);
 				}
+				if (msg.hit) enemies[msg.id].lastHitTime = performance.now();
 				nearbyCache.enemies.add(msg.id);
 			}
 
@@ -694,6 +740,8 @@ export function startGame({ userId, token }) {
 	let mobileKeyboardData = null; // Store keyboard key positions
 
 	window.addEventListener("keydown", (e) => {
+		if (e.repeat && controls[e.key]?.key === "interact") return;
+
 		// Close controls menu on any key press when open
 		if (inControlsMenu) {
 			inControlsMenu = false;
@@ -806,11 +854,11 @@ export function startGame({ userId, token }) {
 		// Handle attack key separately
 		if (key === "attack") {
 			// Only start attack if not already attacking AND attack timer isn't active
-			if (player.action !== "attack" && (!player.attackEndTime || Date.now() >= player.attackEndTime)) {
+			if (!player.attackEndTime || Date.now() >= player.attackEndTime) {
 				player.action = "attack";
 				player.frameIndex = 0;
 				player.frameTimer = 0;
-				player.attackEndTime = Date.now() + 400; // Attack lasts 800ms (8 frames * 100ms)
+				player.attackEndTime = Date.now() + attackCooldown;
 			}
 		} else {
 			// For non-attack keys, update action and direction
@@ -955,14 +1003,23 @@ export function startGame({ userId, token }) {
 
 			enemy.pixelX = tileTransition(enemy.pixelX, enemy.targetX, time);
 			enemy.pixelY = tileTransition(enemy.pixelY, enemy.targetY, time);
-			enemy.frameTimer += deltaTime * 1000;
-
-			const frameDelay = 100;
+			if ((enemy.knockedBack || enemy.action === "rest") && enemy.health > 0) {
+				enemy.frameIndex = 0;
+				enemy.frameTimer = 0;
+				continue;
+			}
 			const sprite = getEnemySprite(enemy);
 
 			if (sprite) {
 				const frameAmount = sprite[2];
 				const isDead = Math.floor(enemy.health) <= 0;
+				if (!isDead && enemy.action === "attack") {
+					animateEnemyAttack(enemy, frameAmount, deltaTime);
+					continue;
+				}
+
+				enemy.frameTimer += deltaTime * 1000;
+				const frameDelay = 100;
 
 				if (enemy.frameTimer >= frameDelay) {
 					enemy.frameTimer = 0;
@@ -1039,14 +1096,7 @@ export function startGame({ userId, token }) {
 					frameAmount = 4;
 				}
 			} else if (player.action === "attack") {
-				// Attack animation - cycle through frames
-				player.frameTimer += deltaTime * 1000;
-				const frameDelay = 100;
-
-				if (player.frameTimer >= frameDelay) {
-					player.frameTimer = 0;
-					player.frameIndex = (player.frameIndex + 1) % 8; // Loop through 8 frames
-				}
+				animateSwing(player, deltaTime);
 			} else {
 				player.frameTimer += deltaTime * 1000;
 				let loopTime = 600; // Faster animation (was 1200)
@@ -1153,14 +1203,7 @@ export function startGame({ userId, token }) {
 				player.frameIndex = 0;
 				player.frameTimer = 0;
 			} else if (player.action === "attack") {
-				// Attack animation - cycle through frames
-				player.frameTimer += deltaTime * 1000;
-				const frameDelay = 100;
-
-				if (player.frameTimer >= frameDelay) {
-					player.frameTimer = 0;
-					player.frameIndex = (player.frameIndex + 1) % 8; // Loop through 8 frames
-				}
+				animateSwing(player, deltaTime);
 			} else {
 				// For other animated actions (walk, etc.), cycle through frames
 				player.frameTimer += deltaTime * 1000;
@@ -1205,7 +1248,12 @@ export function startGame({ userId, token }) {
 			drawShopInventory(shopInventory, players[playerId].speed, players[playerId].damage, players[playerId].maxHealth, shopName);
 		}
 
-		drawHUD(players[playerId])
+		drawHUD(currentPlayer);
+
+		const menuOpen = inInventory || inShopInventory || inSellInventory || inControlsMenu;
+		if (currentPlayer.interactionPrompt && !menuOpen && !isTyping && !mobileKeyboardVisible) {
+			drawInteractionPrompt(currentPlayer.interactionPrompt, isMobile);
+		}
 
 		// Draw chat box or toggle button
 		let chatCloseButton = null;
@@ -1319,11 +1367,11 @@ export function startGame({ userId, token }) {
 						}));
 
 						if (btn.key === "attack") {
-							if (player.action !== "attack" && (!player.attackEndTime || Date.now() >= player.attackEndTime)) {
+							if (!player.attackEndTime || Date.now() >= player.attackEndTime) {
 								player.action = "attack";
 								player.frameIndex = 0;
 								player.frameTimer = 0;
-								player.attackEndTime = Date.now() + 400;
+								player.attackEndTime = Date.now() + attackCooldown;
 							}
 						} else if (btn.key !== "interact") {
 							player.action = btn.action;
@@ -1622,7 +1670,7 @@ export function startGame({ userId, token }) {
 				if (!clickedChat && !clickedMinimap) {
 					const player = players[playerId];
 					// Respect the same client-side attack cooldown as the spacebar attack
-					if (player.action !== "attack" && (!player.attackEndTime || Date.now() >= player.attackEndTime)) {
+					if (!player.attackEndTime || Date.now() >= player.attackEndTime) {
 						socket.send(JSON.stringify({
 							type: "keydown",
 							dir: "attack",
@@ -1633,7 +1681,7 @@ export function startGame({ userId, token }) {
 						player.action = "attack";
 						player.frameIndex = 0;
 						player.frameTimer = 0;
-						player.attackEndTime = Date.now() + 400;
+						player.attackEndTime = Date.now() + attackCooldown;
 					}
 				}
 			}

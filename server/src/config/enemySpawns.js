@@ -1,16 +1,18 @@
-//Biome difficulty: Forest (easiest) → Plains → Desert → Snow (hardest)
+//Biome difficulty increases from Forest to Desert to Plains to Snow
 
 export const enemySpawns = {
     //GHOSTS - Snow Biome (Hardest)
     GHOST: {
-        enemyAmount: 50,
+        enemyAmount: 150,
         biome: "Snow",
 
         enemyStats: {
             health: [60, 60],
             level: 10,
             speed: 3,
-            damage: 5,
+            damage: 6,
+            attackInterval: 900,
+            knockbackDistance: 96,
             name: "Ghost",
             possibleDrops: [
                 {
@@ -32,14 +34,16 @@ export const enemySpawns = {
     },
 
     SHADOW_GHOST: {
-        enemyAmount: 50,
+        enemyAmount: 150,
         biome: "Snow",
 
         enemyStats: {
             health: [80, 80],
             level: 12,
             speed: 4,
-            damage: 6,
+            damage: 7,
+            attackInterval: 800,
+            knockbackDistance: 96,
             name: "Shadow Ghost",
             possibleDrops: [
                 {
@@ -61,14 +65,16 @@ export const enemySpawns = {
     },
 
     NIGHT_GHOST: {
-        enemyAmount: 50,
+        enemyAmount: 150,
         biome: "Snow",
 
         enemyStats: {
             health: [70, 70],
             level: 11,
             speed: 4,
-            damage: 5,
+            damage: 6,
+            attackInterval: 780,
+            knockbackDistance: 96,
             name: "Night Ghost",
             possibleDrops: [
                 {
@@ -91,7 +97,7 @@ export const enemySpawns = {
 
     //GOBLINS - Progression across biomes
     GOBLIN: {
-        enemyAmount: 35,
+        enemyAmount: 105,
         biome: "Forest",
 
         enemyStats: {
@@ -99,6 +105,8 @@ export const enemySpawns = {
             level: 2,
             speed: 2,
             damage: 1,
+            attackInterval: 900,
+            knockbackDistance: 96,
             name: "Goblin",
             possibleDrops: [
                 {
@@ -120,14 +128,16 @@ export const enemySpawns = {
     },
 
     SAND_GOBLIN: {
-        enemyAmount: 35,
+        enemyAmount: 105,
         biome: "Desert",
 
         enemyStats: {
             health: [35, 35],
             level: 7,
             speed: 3,
-            damage: 4,
+            damage: 3,
+            attackInterval: 1040,
+            knockbackDistance: 96,
             name: "Sand Goblin",
             possibleDrops: [
                 {
@@ -149,7 +159,7 @@ export const enemySpawns = {
     },
 
     SNOW_GOBLIN: {
-        enemyAmount: 35,
+        enemyAmount: 105,
         biome: "Snow",
 
         enemyStats: {
@@ -157,6 +167,8 @@ export const enemySpawns = {
             level: 10,
             speed: 3,
             damage: 5,
+            attackInterval: 820,
+            knockbackDistance: 96,
             name: "Snow Goblin",
             possibleDrops: [
                 {
@@ -179,14 +191,16 @@ export const enemySpawns = {
 
     //GOLEMS - Boss-tier enemies per biome
     NIGHT_GOLEM: {
-        enemyAmount: 12,
+        enemyAmount: 36,
         biome: "Plains",
 
         enemyStats: {
             health: [80, 80],
             level: 8,
             speed: 1,
-            damage: 6,
+            damage: 8,
+            attackInterval: 1600,
+            knockbackDistance: 96,
             name: "Night Golem",
             possibleDrops: [
                 {
@@ -208,14 +222,16 @@ export const enemySpawns = {
     },
 
     SAND_GOLEM: {
-        enemyAmount: 12,
+        enemyAmount: 36,
         biome: "Desert",
 
         enemyStats: {
             health: [120, 120],
             level: 12,
             speed: 1,
-            damage: 8,
+            damage: 7,
+            attackInterval: 1800,
+            knockbackDistance: 96,
             name: "Sand Golem",
             possibleDrops: [
                 {
@@ -237,14 +253,16 @@ export const enemySpawns = {
     },
 
     SNOW_GOLEM: {
-        enemyAmount: 12,
+        enemyAmount: 36,
         biome: "Snow",
 
         enemyStats: {
             health: [150, 150],
             level: 15,
             speed: 1,
-            damage: 10,
+            damage: 12,
+            attackInterval: 1500,
+            knockbackDistance: 96,
             name: "Snow Golem",
             possibleDrops: [
                 {
@@ -267,7 +285,7 @@ export const enemySpawns = {
 
     //ORCS - Mid-tier enemies
     ORC: {
-        enemyAmount: 35,
+        enemyAmount: 105,
         biome: "Forest",
 
         enemyStats: {
@@ -275,6 +293,8 @@ export const enemySpawns = {
             level: 4,
             speed: 2,
             damage: 2,
+            attackInterval: 1260,
+            knockbackDistance: 96,
             name: "Orc",
             possibleDrops: [
                 {
@@ -296,14 +316,16 @@ export const enemySpawns = {
     },
 
     BLUE_ORC: {
-        enemyAmount: 35,
+        enemyAmount: 105,
         biome: "Snow",
 
         enemyStats: {
             health: [65, 65],
             level: 11,
             speed: 3,
-            damage: 6,
+            damage: 7,
+            attackInterval: 1040,
+            knockbackDistance: 96,
             name: "Blue Orc",
             possibleDrops: [
                 {
@@ -325,14 +347,16 @@ export const enemySpawns = {
     },
 
     ORC_WORRIOR: {
-        enemyAmount: 35,
+        enemyAmount: 105,
         biome: "Snow",
 
         enemyStats: {
             health: [75, 75],
             level: 12,
             speed: 3,
-            damage: 7,
+            damage: 9,
+            attackInterval: 1140,
+            knockbackDistance: 96,
             name: "Orc Warrior",
             possibleDrops: [
                 {
@@ -355,7 +379,7 @@ export const enemySpawns = {
 
     //SKELETONS
     SKELETON: {
-        enemyAmount: 45,
+        enemyAmount: 135,
         biome: "Forest",
 
         enemyStats: {
@@ -363,6 +387,8 @@ export const enemySpawns = {
             level: 3,
             speed: 2,
             damage: 2,
+            attackInterval: 1140,
+            knockbackDistance: 96,
             name: "Skeleton",
             possibleDrops: [
                 {
@@ -384,14 +410,16 @@ export const enemySpawns = {
     },
 
     SKELETON_WORRIOR: {
-        enemyAmount: 45,
+        enemyAmount: 135,
         biome: "Plains",
 
         enemyStats: {
             health: [35, 35],
             level: 6,
             speed: 2,
-            damage: 3,
+            damage: 5,
+            attackInterval: 1040,
+            knockbackDistance: 96,
             name: "Skeleton Warrior",
             possibleDrops: [
                 {
@@ -413,14 +441,16 @@ export const enemySpawns = {
     },
 
     GOLDEN_SKELETON: {
-        enemyAmount: 45,
+        enemyAmount: 135,
         biome: "Desert",
 
         enemyStats: {
             health: [50, 50],
             level: 9,
             speed: 3,
-            damage: 5,
+            damage: 4,
+            attackInterval: 1160,
+            knockbackDistance: 96,
             name: "Golden Skeleton",
             possibleDrops: [
                 {
@@ -443,14 +473,16 @@ export const enemySpawns = {
 
     //SLIMES - Low-tier enemies across biomes
     CRYSTAL_SLIME: {
-        enemyAmount: 25,
+        enemyAmount: 75,
         biome: "Plains",
 
         enemyStats: {
             health: [25, 25],
             level: 4,
             speed: 2,
-            damage: 2,
+            damage: 4,
+            attackInterval: 980,
+            knockbackDistance: 96,
             name: "Crystal Slime",
             possibleDrops: [
                 {
@@ -472,14 +504,16 @@ export const enemySpawns = {
     },
 
     GREEN_SLIME: {
-        enemyAmount: 25,
+        enemyAmount: 75,
         biome: "Plains",
 
         enemyStats: {
             health: [28, 28],
             level: 5,
             speed: 2,
-            damage: 2,
+            damage: 4,
+            attackInterval: 940,
+            knockbackDistance: 96,
             name: "Green Slime",
             possibleDrops: [
                 {
@@ -501,14 +535,16 @@ export const enemySpawns = {
     },
 
     GHOST_SLIME: {
-        enemyAmount: 25,
+        enemyAmount: 75,
         biome: "Plains",
 
         enemyStats: {
             health: [30, 30],
             level: 5,
             speed: 3,
-            damage: 2,
+            damage: 4,
+            attackInterval: 840,
+            knockbackDistance: 96,
             name: "Ghost Slime",
             possibleDrops: [
                 {
@@ -530,14 +566,16 @@ export const enemySpawns = {
     },
 
     ELECTRIC_SLIME: {
-        enemyAmount: 25,
+        enemyAmount: 75,
         biome: "Desert",
 
         enemyStats: {
             health: [40, 40],
             level: 8,
             speed: 3,
-            damage: 4,
+            damage: 3,
+            attackInterval: 880,
+            knockbackDistance: 96,
             name: "Electric Slime",
             possibleDrops: [
                 {
@@ -559,7 +597,7 @@ export const enemySpawns = {
     },
 
     FIRE_SLIME: {
-        enemyAmount: 25,
+        enemyAmount: 75,
         biome: "Desert",
 
         enemyStats: {
@@ -567,6 +605,8 @@ export const enemySpawns = {
             level: 8,
             speed: 2,
             damage: 4,
+            attackInterval: 1280,
+            knockbackDistance: 96,
             name: "Fire Slime",
             possibleDrops: [
                 {
@@ -588,14 +628,16 @@ export const enemySpawns = {
     },
 
     HELL_SLIME: {
-        enemyAmount: 25,
+        enemyAmount: 75,
         biome: "Desert",
 
         enemyStats: {
             health: [45, 45],
             level: 9,
             speed: 3,
-            damage: 5,
+            damage: 4,
+            attackInterval: 1060,
+            knockbackDistance: 96,
             name: "Hell Slime",
             possibleDrops: [
                 {
@@ -617,7 +659,7 @@ export const enemySpawns = {
     },
 
     LAVA_SLIME: {
-        enemyAmount: 25,
+        enemyAmount: 75,
         biome: "Desert",
 
         enemyStats: {
@@ -625,6 +667,8 @@ export const enemySpawns = {
             level: 9,
             speed: 2,
             damage: 5,
+            attackInterval: 1400,
+            knockbackDistance: 96,
             name: "Lava Slime",
             possibleDrops: [
                 {
@@ -646,7 +690,7 @@ export const enemySpawns = {
     },
 
     ICE_SLIME: {
-        enemyAmount: 25,
+        enemyAmount: 75,
         biome: "Snow",
 
         enemyStats: {
@@ -654,6 +698,8 @@ export const enemySpawns = {
             level: 11,
             speed: 3,
             damage: 6,
+            attackInterval: 940,
+            knockbackDistance: 96,
             name: "Ice Slime",
             possibleDrops: [
                 {
@@ -676,7 +722,7 @@ export const enemySpawns = {
 
     //ZOMBIES - Forest Biome (Easiest)
     ZOMBIE: {
-        enemyAmount: 30,
+        enemyAmount: 90,
         biome: "Forest",
 
         enemyStats: {
@@ -684,6 +730,8 @@ export const enemySpawns = {
             level: 2,
             speed: 1,
             damage: 1,
+            attackInterval: 1500,
+            knockbackDistance: 96,
             name: "Zombie",
             possibleDrops: [
                 {
@@ -705,7 +753,7 @@ export const enemySpawns = {
     },
 
     NIGHT_ZOMBIE: {
-        enemyAmount: 30,
+        enemyAmount: 90,
         biome: "Forest",
 
         enemyStats: {
@@ -713,6 +761,8 @@ export const enemySpawns = {
             level: 4,
             speed: 2,
             damage: 2,
+            attackInterval: 1200,
+            knockbackDistance: 96,
             name: "Night Zombie",
             possibleDrops: [
                 {
@@ -734,7 +784,7 @@ export const enemySpawns = {
     },
 
     VIKING_ZOMBIE: {
-        enemyAmount: 30,
+        enemyAmount: 90,
         biome: "Forest",
 
         enemyStats: {
@@ -742,6 +792,8 @@ export const enemySpawns = {
             level: 5,
             speed: 2,
             damage: 3,
+            attackInterval: 1400,
+            knockbackDistance: 96,
             name: "Viking Zombie",
             possibleDrops: [
                 {

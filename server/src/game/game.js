@@ -1,7 +1,35 @@
 import { players, enemies, enemyNextID, drops, getNextDropID, getNextEnemyID, objects, getNextObjectID } from "./state.js";
-import { movePlayer, broadcast, spawnEnemy, getMap, isNearby, spawnDrop, updateStats, saveProgress, saveItem, spawnObject, broadcastToNearby, sendNearbyObjects } from "./functions.js";
+import { config } from "../config/config.js";
+import { inCombatRange, startKnockback, advanceKnockback, getInteraction, getOccupiedTiles, movePlayer, broadcast, spawnEnemy, getMap, isNearby, spawnDrop, updateStats, saveProgress, saveItem, spawnObject, broadcastToNearby, sendNearbyObjects } from "./functions.js";
 
 export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASSABLE_TILES, PLAYER_SPAWN, ENEMY_SPAWNS, OBJECT_SPAWNS, MAP, supabase, biomes) {
+    function sendEnemyPosition(enemy, newPixelX, newPixelY, action) {
+        enemy.pixelX = newPixelX;
+        enemy.pixelY = newPixelY;
+        enemy.mapX = Math.floor(enemy.pixelX / TILE_SIZE);
+        enemy.mapY = Math.floor(enemy.pixelY / TILE_SIZE);
+        enemy.targetX = enemy.pixelX;
+        enemy.targetY = enemy.pixelY;
+
+        broadcastToNearby(enemy, {
+            type: "enemy",
+            id: enemy.id,
+            mapX: enemy.mapX,
+            mapY: enemy.mapY,
+            pixelX: enemy.pixelX,
+            pixelY: enemy.pixelY,
+            targetX: enemy.targetX,
+            targetY: enemy.targetY,
+            health: enemy.health,
+            maxHealth: enemy.maxHealth,
+            name: enemy.name,
+            level: enemy.level,
+            direction: enemy.direction,
+            knockedBack: Boolean(enemy.knockback),
+            action
+        }, wss, players);
+    }
+
     let locationData = {};
     let objectData = {};
 
@@ -16,13 +44,11 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
 
     let newDrops = new Set();
     let newObjects = new Set();
-    let updatedEnemies = new Set();
 
     setInterval(() => {
         //Clear tracking sets at start of each tick
         newDrops.clear();
         newObjects.clear();
-        updatedEnemies.clear();
 
         //Clean up old chat messages (older than 5 seconds)
         const currentTime = Date.now();
@@ -153,11 +179,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
 
 
 
-        const occupiedTiles = new Set();
-        for (const id in objects) {
-            const object = objects[id];
-            occupiedTiles.add(object.mapY * MAP[0].length + object.mapX);
-        }
+        const occupiedTiles = getOccupiedTiles(objects, MAP);
 
         for (const id in players) { //Update all players
             const player = players[id];
@@ -171,54 +193,60 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 }
             }
 
-            let velocityX = 0;
-            let velocityY = 0;
-
-            if (player.movingUp) velocityY = -player.speed;
-            else if (player.movingDown) velocityY = player.speed;
-            if (player.movingLeft) velocityX = -player.speed;
-            else if (player.movingRight) velocityX = player.speed;
-
-            // Calculate direction based on movement
-            if (player.movingUp) player.direction = "up";
-            else if (player.movingDown) player.direction = "down";
-            else if (player.movingLeft) player.direction = "left";
-            else if (player.movingRight) player.direction = "right";
-
-            // Set action based on movement and track if it changed
-            // Don't override action if player is attacking
-            const previousAction = player.action;
-
-            // Check if attack animation should end (800ms = 8 frames * 100ms per frame)
-            if (player.action === "attack" && player.attackStartTime) {
-                const attackDuration = 800; // 8 frames * 100ms
-                const elapsed = currentTime - player.attackStartTime;
-                if (elapsed >= attackDuration) {
-                    // Attack animation finished, clear it
-                    player.action = null; // Will be set below based on movement
-                    player.attackStartTime = null;
-                    actionChanged = true; // Force broadcast of action change
-                }
-            }
-
-            if (player.action !== "attack") {
-                if (velocityX !== 0 || velocityY !== 0) {
-                    player.action = "walk";
-                } else {
-                    player.action = "idle";
-                }
-            }
-            if (previousAction !== player.action) {
+            let position;
+            const sliding = Boolean(player.knockback);
+            if (sliding) {
+                position = advanceKnockback(player, currentTime, MAP, occupiedTiles, false);
                 actionChanged = true;
-            }
+            } else {
+                let velocityX = 0;
+                let velocityY = 0;
 
-            if (velocityX !== 0 && velocityY !== 0) { //Normalize diagonal speed
-                const normalizer = 1 / Math.sqrt(2);
-                velocityX *= normalizer;
-                velocityY *= normalizer;
-            }
+                if (player.movingUp) velocityY = -player.speed;
+                else if (player.movingDown) velocityY = player.speed;
+                if (player.movingLeft) velocityX = -player.speed;
+                else if (player.movingRight) velocityX = player.speed;
 
-            const { newPixelX, newPixelY } = movePlayer(player, velocityX, velocityY, MAP, occupiedTiles);
+                // Calculate direction based on movement
+                if (player.movingUp) player.direction = "up";
+                else if (player.movingDown) player.direction = "down";
+                else if (player.movingLeft) player.direction = "left";
+                else if (player.movingRight) player.direction = "right";
+
+                // Set action based on movement and track if it changed
+                // Don't override action if player is attacking
+                const previousAction = player.action;
+
+                if (player.action === "attack" && player.attackStartTime) {
+                    const elapsed = currentTime - player.attackStartTime;
+                    if (elapsed >= config.PLAYER_ATTACK_COOLDOWN_MS) {
+                        // Attack animation finished, clear it
+                        player.action = null; // Will be set below based on movement
+                        player.attackStartTime = null;
+                        actionChanged = true; // Force broadcast of action change
+                    }
+                }
+
+                if (player.action !== "attack") {
+                    if (velocityX !== 0 || velocityY !== 0) {
+                        player.action = "walk";
+                    } else {
+                        player.action = "idle";
+                    }
+                }
+                if (previousAction !== player.action) {
+                    actionChanged = true;
+                }
+
+                if (velocityX !== 0 && velocityY !== 0) { //Normalize diagonal speed
+                    const normalizer = 1 / Math.sqrt(2);
+                    velocityX *= normalizer;
+                    velocityY *= normalizer;
+                }
+
+                position = movePlayer(player, velocityX, velocityY, MAP, occupiedTiles);
+            }
+            const { newPixelX, newPixelY } = position;
 
             if (newPixelX !== player.pixelX || newPixelY !== player.pixelY) { //Update position if moved
                 player.pixelX = newPixelX;
@@ -238,6 +266,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 player.targetX = (PLAYER_SPAWN[0] * TILE_SIZE) + (Math.floor(TILE_SIZE / 2))
                 player.targetY = (PLAYER_SPAWN[1] * TILE_SIZE) + (Math.floor(TILE_SIZE / 2))
                 player.health = player.maxHealth;
+                player.knockback = null;
                 player.inBoat = false; 
                 playerMoved = true; 
             }
@@ -251,10 +280,17 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 sendMap = true;
             }
 
+            const interaction = player.knockback ? null : getInteraction(player, MAP, occupiedTiles);
+            const prompt = interaction?.prompt ?? "";
+            const promptChanged = player.interactionPrompt !== prompt;
+            player.interactionPrompt = prompt;
+
             // Only send self updates when something actually changed
             const ws_client = player.ws;
-            if (ws_client && ws_client.readyState === 1 && (playerMoved || player.healthChanged || sendMap || player.messages.length > 0)) {
+            if (ws_client && ws_client.readyState === 1 && (sliding || playerMoved || player.healthChanged || sendMap || promptChanged || player.messages.length > 0)) {
                 const selfUpdatePayload = {
+                    hit: player.hit,
+                    knockbackFacing: player.knockback?.facing ?? null,
                     type: "update",
                     id: player.id,
                     mapX: player.mapX,
@@ -264,6 +300,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                     targetX: player.targetX,
                     targetY: player.targetY,
                     map: sendMap ? player.map : undefined,
+                    interactionPrompt: promptChanged ? prompt : undefined,
                     health: player.health,
                     username: player.username,
                     level: player.level,
@@ -276,8 +313,10 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
             }
 
             //Only broadcast to other players if this player moved, health changed, or action changed
-            if (playerMoved || player.healthChanged || actionChanged) {
+            if (playerMoved || sendMap || player.healthChanged || actionChanged) {
                 const othersUpdatePayload = {
+                    hit: player.hit,
+                    knockbackFacing: player.knockback?.facing ?? null,
                     type: "update",
                     id: player.id,
                     mapX: player.mapX,
@@ -304,127 +343,78 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 }
 
                 player.healthChanged = false;
-            }
-
-            // Handle enemy collisions
-            for (const enemyID in enemies) {
-                const enemy = enemies[enemyID];
-                const dx = Math.abs(player.pixelX - enemy.pixelX);
-                const dy = Math.abs(player.pixelY - enemy.pixelY);
-                if (dx < TILE_SIZE && dy < TILE_SIZE) { //If too close to enemy
-                    const oldHealth = player.health;
-                    player.health = Math.max(0, player.health - enemy.damage); //Take damage
-                    
-                    //Only broadcast if health actually changed
-                    if (player.health !== oldHealth) {
-                        player.healthChanged = true;
-                        updatedEnemies.add(enemyID); //Mark enemy for broadcast
-                    }
-                }
+                player.hit = undefined;
             }
         }
 
         for (const enemyID in enemies) { //Update all enemies
             const enemy = enemies[enemyID];
-            let nearPLayer = false
-            let targetDistance = undefined;
-            let targetX = 0
-            let targetY = 0
-
-            for (const playerID in players) {
-                const player = players[playerID]
-                if (isNearby([enemy.mapX, enemy.mapY], [player.mapX, player.mapY])) {
-                    nearPLayer = true
-                    let distanceX, distanceY;
-
-                    if (enemy.mapX >= player.mapX) {
-                        distanceX = enemy.mapX - player.mapX;
-                    } else {
-                        distanceX = player.mapX - enemy.mapX
-                    }
-
-                    if (enemy.mapY >= player.mapY) {
-                        distanceY = enemy.mapY - player.mapY;
-                    } else {
-                        distanceY = player.mapY - enemy.mapY
-                    }
-
-                    if (targetDistance === undefined || distanceX + distanceY < targetDistance) {
-                        targetDistance = distanceX + distanceY;
-                        targetX = player.mapX;
-                        targetY = player.mapY;
-                    }
-                }
-            }
-
-            if (!nearPLayer) {
+            if (enemy.knockback) {
+                const position = advanceKnockback(enemy, currentTime, MAP, occupiedTiles, true);
+                const action = enemy.knockback ? "hurt" : "walk";
+                sendEnemyPosition(enemy, position.newPixelX, position.newPixelY, action);
                 continue;
             }
+            const readyToAttack = currentTime >= enemy.nextAttackTime && enemy.damage > 0;
+            let attackTarget = null;
+            let target = null;
+            let closestDistance = Infinity;
+            for (const playerID in players) {
+                const player = players[playerID];
+                if (!isNearby([enemy.mapX, enemy.mapY], [player.mapX, player.mapY])) continue;
 
-            const STOP_DISTANCE = 0;
+                if (readyToAttack && inCombatRange(player, enemy, config.ENEMY_ATTACK_RANGE)) {
+                    if (currentTime - player.lastDamagedTime >= config.PLAYER_INVULNERABILITY_MS) {
+                        attackTarget = player;
+                        break;
+                    }
+                }
+
+                const dx = Math.abs(player.pixelX - enemy.pixelX);
+                const dy = Math.abs(player.pixelY - enemy.pixelY);
+                const distance = Math.max(dx, dy);
+                if (distance < closestDistance) {
+                    closestDistance = distance;
+                    target = player;
+                }
+            }
+            if (attackTarget) {
+                const dx = attackTarget.pixelX - enemy.pixelX;
+                const dy = attackTarget.pixelY - enemy.pixelY;
+                if (Math.abs(dx) > Math.abs(dy)) enemy.direction = dx > 0 ? "right" : "left";
+                else if (dy !== 0) enemy.direction = dy > 0 ? "down" : "up";
+                else if (!enemy.direction) enemy.direction = "down";
+
+                enemy.nextAttackTime = currentTime + enemy.attackInterval;
+                attackTarget.health = Math.max(0, attackTarget.health - enemy.damage);
+                attackTarget.lastDamagedTime = currentTime;
+                attackTarget.healthChanged = true;
+                attackTarget.hit = true;
+                startKnockback(attackTarget, enemy, config.PLAYER_KNOCKBACK_DISTANCE, currentTime);
+                sendEnemyPosition(enemy, enemy.pixelX, enemy.pixelY, "attack");
+                continue;
+            }
+            if (!target) continue;
 
             // Store old position
             const oldPixelX = enemy.pixelX;
             const oldPixelY = enemy.pixelY;
 
-            // Clear previous movement
-            enemy.movingUp = false;
-            enemy.movingDown = false;
-            enemy.movingLeft = false;
-            enemy.movingRight = false;
-            enemy.movingUpRight = false;
-            enemy.movingUpLeft = false;
-            enemy.movingDownRight = false;
-            enemy.movingDownLeft = false;
-
-            if (targetDistance !== undefined && targetDistance > STOP_DISTANCE) {
-                // Move toward player only if not already close enough
-                if (targetX > enemy.mapX && targetY > enemy.mapY) { 
-                    enemy.movingDownRight = true; 
-                    enemy.direction = "down-right";
-                } else if (targetX < enemy.mapX && targetY < enemy.mapY) { 
-                    enemy.movingUpLeft = true; 
-                    enemy.direction = "up-left";
-                } else if (targetX > enemy.mapX && targetY < enemy.mapY) { 
-                    enemy.movingUpRight = true; 
-                    enemy.direction = "up-right";
-                } else if (targetX < enemy.mapX && targetY > enemy.mapY) { 
-                    enemy.movingDownLeft = true;
-                    enemy.direction = "down-left"; 
-                } else if (targetX === enemy.mapX && targetY > enemy.mapY) { 
-                    enemy.movingDown = true; 
-                    enemy.direction = "down";
-                } else if (targetX === enemy.mapX && targetY < enemy.mapY) { 
-                    enemy.movingUp = true; 
-                    enemy.direction = "up";
-                } else if (targetY === enemy.mapY && targetX > enemy.mapX) { 
-                    enemy.movingRight = true; 
-                    enemy.direction = "right";
-                } else if (targetY === enemy.mapY && targetX < enemy.mapX) { 
-                    enemy.movingLeft = true;
-                    enemy.direction = "left";
-                }
-            }
-            
             let velocityX = 0;
             let velocityY = 0;
+            if (!inCombatRange(target, enemy, config.ENEMY_ATTACK_RANGE)) {
+                const dx = target.pixelX - enemy.pixelX;
+                const dy = target.pixelY - enemy.pixelY;
+                const distance = Math.hypot(dx, dy);
+                const speed = Math.min(enemy.speed, distance);
+                velocityX = dx / distance * speed;
+                velocityY = dy / distance * speed;
 
-            if (enemy.movingLeft || enemy.movingDownLeft || enemy.movingUpLeft) {
-                velocityX = -enemy.speed;
-            } else if (enemy.movingRight || enemy.movingDownRight || enemy.movingUpRight) {
-                velocityX = enemy.speed;
-            }
-
-            if (enemy.movingUp || enemy.movingUpLeft || enemy.movingUpRight) {
-                velocityY = -enemy.speed;
-            } else if (enemy.movingDown || enemy.movingDownLeft || enemy.movingDownRight) {
-                velocityY = enemy.speed;
-            }
-
-            if (velocityX !== 0 && velocityY !== 0) { //Normalize diagonal speed
-                const normalizer = 1 / Math.sqrt(2);
-                velocityX *= normalizer;
-                velocityY *= normalizer;
+                const horizontal = dx > 0 ? "right" : "left";
+                const vertical = dy > 0 ? "down" : "up";
+                if (Math.abs(dx) > Math.abs(dy) * 2) enemy.direction = horizontal;
+                else if (Math.abs(dy) > Math.abs(dx) * 2) enemy.direction = vertical;
+                else enemy.direction = vertical + "-" + horizontal;
             }
 
             let newPixelX = enemy.pixelX + velocityX;
@@ -462,12 +452,6 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                     isBlockedCoordinate
                 ) {
                     newPixelX = velocityX > 0 ? currentTileX * TILE_SIZE + TILE_SIZE - 1 : currentTileX * TILE_SIZE;
-                    enemy.movingLeft = false;
-                    enemy.movingRight = false;
-                    enemy.movingUpLeft = false;
-                    enemy.movingUpRight = false;
-                    enemy.movingDownRight = false;
-                    enemy.movingDownLeft = false;
                 }
             }
 
@@ -497,12 +481,6 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                     isBlockedCoordinate
                 ) {
                     newPixelY = velocityY > 0 ? currentTileY * TILE_SIZE + TILE_SIZE - 1 : currentTileY * TILE_SIZE;
-                    enemy.movingUp = false;
-                    enemy.movingDown = false;
-                    enemy.movingUpLeft = false;
-                    enemy.movingUpRight = false;
-                    enemy.movingDownRight = false;
-                    enemy.movingDownLeft = false;
                 }
             }
 
@@ -527,46 +505,11 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 ) {
                     newPixelX = enemy.pixelX;
                     newPixelY = enemy.pixelY;
-                    enemy.movingUp = false;
-                    enemy.movingDown = false;
-                    enemy.movingLeft = false;
-                    enemy.movingRight = false;
-                    enemy.movingUpLeft = false;
-                    enemy.movingUpRight = false;
-                    enemy.movingDownRight = false;
-                    enemy.movingDownLeft = false;
                 }
             }
 
-            if (nearPLayer) {
-                //Only broadcast if enemy actually moved or was marked for update
-                if ((newPixelX !== oldPixelX || newPixelY !== oldPixelY) || updatedEnemies.has(enemyID)) {
-                    enemy.pixelX = newPixelX;
-                    enemy.pixelY = newPixelY;
-                    enemy.mapX = Math.floor(enemy.pixelX / TILE_SIZE);
-                    enemy.mapY = Math.floor(enemy.pixelY / TILE_SIZE);
-                    enemy.targetX = enemy.pixelX;
-                    enemy.targetY = enemy.pixelY;
-
-                    const action = updatedEnemies.has(enemyID) ? "attack" : "walk";
-
-                    broadcastToNearby(enemy, {
-                        type: "enemy",
-                        id: enemy.id,
-                        mapX: enemy.mapX,
-                        mapY: enemy.mapY,
-                        pixelX: enemy.pixelX,
-                        pixelY: enemy.pixelY,
-                        targetX: enemy.targetX,
-                        targetY: enemy.targetY,
-                        health: enemy.health,
-                        maxHealth: enemy.maxHealth,
-                        name: enemy.name,
-                        level: enemy.level,
-                        direction: enemy.direction,
-                        action: action
-                    }, wss, players);
-                }
+            if (newPixelX !== oldPixelX || newPixelY !== oldPixelY) {
+                sendEnemyPosition(enemy, newPixelX, newPixelY, "walk");
             }
         }
 

@@ -1,6 +1,6 @@
 export const objectSpawns = {
     BLUE_BERRY_BUSH: {
-        objectAmount: 50,
+        objectAmount: 500,
         biome: "Forest",
 
         objectStats: {
@@ -16,7 +16,7 @@ export const objectSpawns = {
     },
 
     RED_BERRY_BUSH: {
-        objectAmount: 50,
+        objectAmount: 500,
         biome: "Forest",
 
         objectStats: {
@@ -32,7 +32,7 @@ export const objectSpawns = {
     },
 
     YELLOW_BERRY_BUSH: {
-        objectAmount: 50,
+        objectAmount: 500,
         biome: "Plains",
 
         objectStats: {
@@ -48,7 +48,7 @@ export const objectSpawns = {
     },
 
     CACTUS: {
-        objectAmount: 50,
+        objectAmount: 500,
         biome: "Desert",
 
         objectStats: {
@@ -64,7 +64,7 @@ export const objectSpawns = {
     },
 
     FRUIT_CACTUS: {
-        objectAmount: 50,
+        objectAmount: 500,
         biome: "Desert",
 
         objectStats: {
@@ -80,7 +80,7 @@ export const objectSpawns = {
     },
 
     SNOW_BUSH: {
-        objectAmount: 50,
+        objectAmount: 500,
         biome: "Snow",
 
         objectStats: {
@@ -96,7 +96,7 @@ export const objectSpawns = {
     },
 
     VINE_MUSHROOM: {
-        objectAmount: 50,
+        objectAmount: 500,
         biome: "Forest",
 
         objectStats: {
@@ -112,7 +112,7 @@ export const objectSpawns = {
     },
 
     WHITE_MUSHROOM: {
-        objectAmount: 50,
+        objectAmount: 500,
         biome: "Plains",
 
         objectStats: {
@@ -128,7 +128,7 @@ export const objectSpawns = {
     },
 
     RED_MUSHROOM: {
-        objectAmount: 50,
+        objectAmount: 500,
         biome: "Snow",
 
         objectStats: {
@@ -144,7 +144,7 @@ export const objectSpawns = {
     },
 
     ICE_MUSHROOM: {
-        objectAmount: 50,
+        objectAmount: 500,
         biome: "Snow",
 
         objectStats: {
@@ -160,7 +160,7 @@ export const objectSpawns = {
     },
 
     ICE_FLOWER: {
-        objectAmount: 50,
+        objectAmount: 500,
         biome: "Snow",
 
         objectStats: {
@@ -176,7 +176,7 @@ export const objectSpawns = {
     },
 
     WHITE_ROCK: {
-        objectAmount: 40,
+        objectAmount: 400,
         biome: "Snow",
 
         objectStats: {
@@ -200,7 +200,7 @@ export const objectSpawns = {
     },
 
     LIGHT_STONE: {
-        objectAmount: 40,
+        objectAmount: 400,
         biome: "Plains",
 
         objectStats: {
@@ -220,7 +220,7 @@ export const objectSpawns = {
     },
 
     BROWN_ROCK: {
-        objectAmount: 40,
+        objectAmount: 400,
         biome: "Plains",
 
         objectStats: {
@@ -240,7 +240,7 @@ export const objectSpawns = {
     },
 
     GREY_ROCK: {
-        objectAmount: 40,
+        objectAmount: 400,
         biome: "Forest",
 
         objectStats: {
@@ -260,7 +260,7 @@ export const objectSpawns = {
     },
 
     DESERT_SPIKES: {
-        objectAmount: 40,
+        objectAmount: 400,
         biome: "Desert",
 
         objectStats: {
@@ -276,7 +276,7 @@ export const objectSpawns = {
     },
 
     DESERT_ROCK: {
-        objectAmount: 40,
+        objectAmount: 400,
         biome: "Desert",
 
         objectStats: {
@@ -300,7 +300,7 @@ export const objectSpawns = {
     },
 
     SAND_DEPOSIT: {
-        objectAmount: 40,
+        objectAmount: 400,
         biome: "Desert",
 
         objectStats: {
@@ -316,7 +316,7 @@ export const objectSpawns = {
     },
 
     FRUIT_TREE: {
-        objectAmount: 60,
+        objectAmount: 600,
         biome: "Forest",
 
         objectStats: {
@@ -336,7 +336,7 @@ export const objectSpawns = {
     },
 
     OAK_TREE: {
-        objectAmount: 60,
+        objectAmount: 600,
         biome: "Forest",
 
         objectStats: {
@@ -356,7 +356,7 @@ export const objectSpawns = {
     },
 
     ICE_TREE: {
-        objectAmount: 60,
+        objectAmount: 600,
         biome: "Snow",
 
         objectStats: {
@@ -376,7 +376,7 @@ export const objectSpawns = {
     },
 
     CHRISTMAS_TREE: {
-        objectAmount: 60,
+        objectAmount: 600,
         biome: "Plains",
 
         objectStats: {
@@ -396,7 +396,7 @@ export const objectSpawns = {
     },
 
     SNOWY_TREE: {
-        objectAmount: 60,
+        objectAmount: 600,
         biome: "Snow",
 
         objectStats: {
@@ -416,7 +416,7 @@ export const objectSpawns = {
     },
 
     PALM_TREE: {
-        objectAmount: 60,
+        objectAmount: 600,
         biome: "Desert",
 
         objectStats: {
@@ -436,7 +436,7 @@ export const objectSpawns = {
     },
 
     GREEN_PALM_TREE: {
-        objectAmount: 60,
+        objectAmount: 600,
         biome: "Desert",
 
         objectStats: {

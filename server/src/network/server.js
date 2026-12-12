@@ -1,7 +1,7 @@
 import { WebSocketServer } from "ws";
 import http from "http";
 import { createClient } from "@supabase/supabase-js";
-import { broadcast, updateStats, getMap, deleteItem, broadcastToNearby, sendNearbyObjects, sendNearbyDrops, saveProgress, spawnDrop, saveItem } from "../game/functions.js";
+import { inCombatRange, startKnockback, getInteraction, getOccupiedTiles, placeBoat, changeBoatState, broadcast, updateStats, getMap, deleteItem, broadcastToNearby, sendNearbyObjects, sendNearbyDrops, saveProgress, spawnDrop, saveItem } from "../game/functions.js";
 import { players, enemies, getNextId, objects, drops, getNextDropID } from "../game/state.js";
 import { startGame } from "../game/game.js";
 import { shops } from "../config/shop.js";
@@ -140,6 +140,7 @@ export async function startWebSocket(config, url, apiKey) {
 						lastDamagedTime: 0
 					};
 
+					if (players[id].inBoat) placeBoat(players[id], MAP);
 					const serializableNewPlayer = getSerializablePlayer(players[id]);
 
 					console.log(`${characterData.username} connected and authenticated.`);
@@ -148,6 +149,7 @@ export async function startWebSocket(config, url, apiKey) {
 					//Send only essential data
 					ws.send(JSON.stringify({
 						type: "init",
+						attackCooldown: config.PLAYER_ATTACK_COOLDOWN_MS,
 						id,
 						player: serializableNewPlayer //Send only this player's data
 					}));
@@ -208,11 +210,9 @@ export async function startWebSocket(config, url, apiKey) {
 						player.movingRight = data.pressed; 
 					}
 					else if (data.dir === "attack" && data.pressed) {
-						// Check attack cooldown (500ms = 0.5 seconds)
 						const currentTime = Date.now();
-						const attackCooldown = 500;
 
-						if (currentTime - player.lastAttackTime < attackCooldown) {
+						if (currentTime - player.lastAttackTime < config.PLAYER_ATTACK_COOLDOWN_MS) {
 							return; // Still on cooldown, ignore this attack
 						}
 
@@ -222,6 +222,7 @@ export async function startWebSocket(config, url, apiKey) {
 
 						// Broadcast attack to nearby players only (not to attacker - they control their own animation)
 						const attackUpdate = {
+							newSwing: true,
 							type: "update",
 							id: player.id,
 							username: player.username,
@@ -241,15 +242,13 @@ export async function startWebSocket(config, url, apiKey) {
 							if (attackHit) break; // Only attack one target
 
 							const enemy = enemies[enemyID];
-							const dx = Math.abs(player.pixelX - enemy.pixelX);
-							const dy = Math.abs(player.pixelY - enemy.pixelY);
-
-							if (dx < TILE_SIZE * 1.2 && dy < TILE_SIZE * 1.2) {
+							if (inCombatRange(player, enemy, config.PLAYER_ATTACK_RANGE)) {
 								const oldHealth = enemy.health;
 								enemy.health = Math.max(0, enemy.health - player.damage);
 								
 								//Only broadcast if health actually changed
 								if (enemy.health !== oldHealth) {
+									startKnockback(enemy, player, enemy.knockbackDistance, currentTime);
 									broadcastToNearby(enemy, {
 										type: "enemy",
 										id: enemy.id,
@@ -264,6 +263,8 @@ export async function startWebSocket(config, url, apiKey) {
 										name: enemy.name,
 										level: enemy.level,
 										direction: enemy.direction,
+										knockedBack: Boolean(enemy.knockback),
+										hit: true,
 										action: "hurt"
 									}, wss, players);
 								}
@@ -346,143 +347,22 @@ export async function startWebSocket(config, url, apiKey) {
 							}
 						}
 					} 
-					else if (data.dir === "interact" && data.pressed) {
-						let boatStateChanged = false;
+					else if (data.dir === "interact" && data.pressed && !player.knockback) {
+						const interaction = getInteraction(player, MAP, getOccupiedTiles(objects, MAP));
+						if (!interaction) return;
 
-						//Check bounds before accessing MAP
-						const mapHeight = MAP.length;
-						const mapWidth = MAP[0].length;
-
-						//Get into boat logic
-						if (!player.inBoat) {
-							if (player.mapY > 0 && (MAP[player.mapY - 2][player.mapX] === 0)) {
-								player.mapY -= 2;
-								player.pixelY -= TILE_SIZE * 2;
-								player.targetY -= TILE_SIZE * 2;
-								player.inBoat = true;
-								boatStateChanged = true;
-							} else if (player.mapY < mapHeight - 1 && MAP[player.mapY + 2][player.mapX] === 0) {
-								player.mapY += 2;
-								player.pixelY += TILE_SIZE * 2;
-								player.targetY += TILE_SIZE * 2;
-								player.inBoat = true;
-								boatStateChanged = true;
-							} else if (player.mapX < mapWidth - 1 && MAP[player.mapY][player.mapX + 2] === 0) {
-								player.mapX += 2;
-								player.pixelX += TILE_SIZE * 2;
-								player.targetX += TILE_SIZE * 2;
-								player.inBoat = true;
-								boatStateChanged = true;
-							} else if (player.mapX > 0 && MAP[player.mapY][player.mapX - 2] === 0) {
-								player.mapX -= 2;
-								player.pixelX -= TILE_SIZE * 2;
-								player.targetX -= TILE_SIZE * 2;
-								player.inBoat = true;
-								boatStateChanged = true;
-							}
-						}
-						//Get out of boat logic
-						else {
-							if (player.mapY > 0 && PASSABLE_TILES.includes(MAP[player.mapY - 2][player.mapX])) {
-								player.mapY -= 2;
-								player.pixelY -= TILE_SIZE * 2;
-								player.targetY -= TILE_SIZE * 2;
-								player.inBoat = false;
-								boatStateChanged = true;
-							} else if (player.mapY < mapHeight - 1 && PASSABLE_TILES.includes(MAP[player.mapY + 2][player.mapX])) {
-								player.mapY += 2;
-								player.pixelY += TILE_SIZE * 2;
-								player.targetY += TILE_SIZE * 2;
-								player.inBoat = false;
-								boatStateChanged = true;
-							} else if (player.mapX < mapWidth - 1 && PASSABLE_TILES.includes(MAP[player.mapY][player.mapX + 2])) {
-								player.mapX += 2;
-								player.pixelX += TILE_SIZE * 2;
-								player.targetX += TILE_SIZE * 2;
-								player.inBoat = false;
-								boatStateChanged = true;
-							} else if (player.mapX > 0 && PASSABLE_TILES.includes(MAP[player.mapY][player.mapX - 2])) {
-								player.mapX -= 2;
-								player.pixelX -= TILE_SIZE * 2;
-								player.targetX -= TILE_SIZE * 2;
-								player.inBoat = false;
-								boatStateChanged = true;
-							}
-						}
-
-						//Only broadcast if boat state actually changed
-						if (boatStateChanged) {
-							broadcast({
-								type: "update",
-								id: player.id,
-								mapX: player.mapX,
-								mapY: player.mapY,
-								pixelX: player.pixelX,
-								pixelY: player.pixelY,
-								targetX: player.targetX,
-								targetY: player.targetY,
-								health: player.health,
-								username: player.username,
-								level: player.level,
-								gold: player.gold,
-								inBoat: player.inBoat,
-								inventory: player.inventory
-							}, wss);
-						}
-
-						const upgradesCoords = (
-							(player.mapX === 1021 && player.mapY === 1300) ||
-							(player.mapX === 1022 && player.mapY === 1299) ||
-							(player.mapX === 1023 && player.mapY === 1300) ||
-							(player.mapX === 1022 && player.mapY === 1301) ||
-							(player.mapX === 1021 && player.mapY === 1300) ||
-							(player.mapX === 1023 && player.mapY === 1300) ||
-							(player.mapX === 1021 && player.mapY === 1299) ||
-							(player.mapX === 1023 && player.mapY === 1299) ||
-							(player.mapX === 1022 && player.mapY === 1300)
-						);
-
-						const sellingCoords = (
-							(player.mapX === 1018 && player.mapY === 1301) ||
-							(player.mapX === 1019 && player.mapY === 1300) ||
-							(player.mapX === 1018 && player.mapY === 1299) ||
-							(player.mapX === 1017 && player.mapY === 1300) ||
-							(player.mapX === 1017 && player.mapY === 1299) ||
-							(player.mapX === 1019 && player.mapY === 1299) ||
-							(player.mapX === 1017 && player.mapY === 1301) ||
-							(player.mapX === 1019 && player.mapY === 1301) ||
-							(player.mapX === 1018 && player.mapY === 1300)
-						);
-
-						const potionShopCoords = (
-							(player.mapX === 1020 && player.mapY === 1296) ||
-							(player.mapX === 1021 && player.mapY === 1296) ||
-							(player.mapX === 1021 && player.mapY === 1297) ||
-							(player.mapX === 1021 && player.mapY === 1298) ||
-							(player.mapX === 1020 && player.mapY === 1298) ||
-							(player.mapX === 1019 && player.mapY === 1298) ||
-							(player.mapX === 1019 && player.mapY === 1297) ||
-							(player.mapX === 1019 && player.mapY === 1296) 
-						);
-
-						if (upgradesCoords) { //Check if player near shop
+						const shop = interaction.shop;
+						if (!shop) {
+							changeBoatState(player, interaction, MAP);
+						} else if (shop.inventory) {
 							ws.send(JSON.stringify({
 								type: "shop",
-								name: shops.SHOP1.name,
-								inventory: shops.SHOP1.inventory
+								name: shop.name,
+								inventory: shop.inventory
 							}));
-						} else if (sellingCoords) {
-							ws.send(JSON.stringify({
-								type: "sell",
-							}));
-						} else if (potionShopCoords) { //Check if player near potion shop
-							ws.send(JSON.stringify({
-								type: "shop",
-								name: shops.POTION_SHOP.name,
-								inventory: shops.POTION_SHOP.inventory
-							}));
+						} else {
+							ws.send(JSON.stringify({ type: "sell" }));
 						}
-
 					} else if (data.dir === "message" && data.pressed) {
 						const targetPlayer = players[playerId];
 						if (targetPlayer && targetPlayer.dbID === data.playerID) {
