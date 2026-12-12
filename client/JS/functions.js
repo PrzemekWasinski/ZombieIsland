@@ -17,7 +17,6 @@ export function drawMap(currentPlayer, waterSprite, waterFrameIndex, waterFrameS
     const centerTileX = Math.floor(map[0].length / 2);
     const centerTileY = Math.floor(map.length / 2);
 
-    // Use predicted render position for camera
     const renderX = currentPlayer.renderPixelX !== undefined ? currentPlayer.renderPixelX : currentPlayer.pixelX;
     const renderY = currentPlayer.renderPixelY !== undefined ? currentPlayer.renderPixelY : currentPlayer.pixelY;
     const modX = renderX % tileSize;
@@ -27,16 +26,15 @@ export function drawMap(currentPlayer, waterSprite, waterFrameIndex, waterFrameS
     const WATER = 0;
     const OAK_TREE = 98;
     const FRUIT_TREE = 99;
-    const SELL_CHEST = 1000;
-    const UPGRADES_CHEST = 1001;
-    const POTIONS_CHEST = 1002;
+    const SELL_SHOP = 1000;
+    const UPGRADES_SHOP = 1001;
+    const POTION_SHOP = 1002;
     const FLOOR_TILE = 3;
 
-    // Object name mapping for chests
-    const chestTypes = {
-        [SELL_CHEST]: "Sell Chest",
-        [UPGRADES_CHEST]: "Upgrades Chest",
-        [POTIONS_CHEST]: "Potions Chest"
+    const shopTypes = {
+        [SELL_SHOP]: "Sell Shop",
+        [UPGRADES_SHOP]: "Upgrades Shop",
+        [POTION_SHOP]: "Potion Shop"
     };
 
     // Tree type mapping
@@ -99,8 +97,8 @@ export function drawMap(currentPlayer, waterSprite, waterFrameIndex, waterFrameS
                 ctx.drawImage(baseTile, screenX, screenY, tileSize, tileSize);
             }
 
-            // Draw object on top of tile (trees or chests)
-            const objectName = chestTypes[tileValue] || treeTypes[tileValue];
+            //Draw trees and shops
+            const objectName = shopTypes[tileValue] || treeTypes[tileValue];
             if (objectName) {
                 const objectImg = objectImages[objectName];
                 if (objectImg && objectImg.complete) {
@@ -117,7 +115,6 @@ export function drawPlayer(player, isCurrentPlayer, currentPlayer, sprite) { //D
         screenX = Math.round((canvas.width - tileSize) / 2);
         screenY = Math.round((canvas.height - tileSize) / 2);
     } else { //Other players
-        // Use renderPixelX/Y for positioning (supports client-side prediction)
         const playerRenderX = player.renderPixelX !== undefined ? player.renderPixelX : player.pixelX;
         const playerRenderY = player.renderPixelY !== undefined ? player.renderPixelY : player.pixelY;
         const currentRenderX = currentPlayer.renderPixelX !== undefined ? currentPlayer.renderPixelX : currentPlayer.pixelX;
@@ -293,7 +290,6 @@ export function drawPlayer(player, isCurrentPlayer, currentPlayer, sprite) { //D
 }
 
 export function drawEnemy(enemy, currentPlayer, sprite) {
-    // Use predicted render position for camera
     const currentRenderX = currentPlayer.renderPixelX !== undefined ? currentPlayer.renderPixelX : currentPlayer.pixelX;
     const currentRenderY = currentPlayer.renderPixelY !== undefined ? currentPlayer.renderPixelY : currentPlayer.pixelY;
 
@@ -379,7 +375,6 @@ export function drawEnemy(enemy, currentPlayer, sprite) {
 }
 
 export function drawObject(object, currentPlayer) {
-    // Use predicted render position for camera
     const currentRenderX = currentPlayer.renderPixelX !== undefined ? currentPlayer.renderPixelX : currentPlayer.pixelX;
     const currentRenderY = currentPlayer.renderPixelY !== undefined ? currentPlayer.renderPixelY : currentPlayer.pixelY;
 
@@ -432,7 +427,6 @@ export function drawObject(object, currentPlayer) {
 }
 
 export function drawDrop(drop, currentPlayer) { //Draw drop
-    // Use predicted render position for camera
     const currentRenderX = currentPlayer.renderPixelX !== undefined ? currentPlayer.renderPixelX : currentPlayer.pixelX;
     const currentRenderY = currentPlayer.renderPixelY !== undefined ? currentPlayer.renderPixelY : currentPlayer.pixelY;
 

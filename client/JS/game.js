@@ -10,8 +10,8 @@ export function startGame({ userId, token }) {
 	/// SERVER CONFIGURATION HERE ///	
 	/////////////////////////////////
 	
-	const socket = new WebSocket("wss://ws.zombieisland.online/"); //Prod server
-	//const socket = new WebSocket("ws://localhost:8080"); //Local server
+	//const socket = new WebSocket("wss://ws.zombieisland.online/"); //Prod server
+	const socket = new WebSocket("ws://localhost:8080"); //Local server
 
 	socket.onopen = () => {
 		console.log("Connected to server");
@@ -280,9 +280,6 @@ export function startGame({ userId, token }) {
 	let drops = {} //All drops
 	let objects = {} //All objects
 
-	// Client-side prediction for local player
-	let predictedPosition = { mapX: 0, mapY: 0, pixelX: 0, pixelY: 0, targetX: 0, targetY: 0 };
-
 	let inInventory = false;
 	let inShopInventory = false;
 	let inSellInventory = false;
@@ -391,16 +388,6 @@ export function startGame({ userId, token }) {
 				player.targetX = Number(player.targetX) || player.pixelX;
 				player.targetY = Number(player.targetY) || player.pixelY;
 				ensurePlayerDefaults(player); // Ensure player has valid defaults
-
-				// Initialize predicted position
-				predictedPosition = {
-					mapX: player.mapX,
-					mapY: player.mapY,
-					pixelX: player.pixelX,
-					pixelY: player.pixelY,
-					targetX: player.targetX,
-					targetY: player.targetY
-				};
 			}
 
 		} else if ("join" === msg.type) { //New player joined
@@ -508,27 +495,6 @@ export function startGame({ userId, token }) {
 				}
 				if (msg.inBoat !== undefined) player.inBoat = msg.inBoat;
 
-				// Update predicted position for local player based on server correction
-				if (msg.id === playerId) {
-					// Smoothly reconcile prediction with server position
-					const errorThreshold = TILE_SIZE * 2; // If error is more than 2 tiles, snap to server position
-					const errorX = Math.abs(predictedPosition.targetX - player.targetX);
-					const errorY = Math.abs(predictedPosition.targetY - player.targetY);
-
-					if (errorX > errorThreshold || errorY > errorThreshold) {
-						// Large error - snap to server position
-						predictedPosition.targetX = player.targetX;
-						predictedPosition.targetY = player.targetY;
-						predictedPosition.pixelX = player.pixelX;
-						predictedPosition.pixelY = player.pixelY;
-						predictedPosition.mapX = player.mapX;
-						predictedPosition.mapY = player.mapY;
-					} else {
-						// Small error - gently correct prediction
-						predictedPosition.targetX += (player.targetX - predictedPosition.targetX) * 0.3;
-						predictedPosition.targetY += (player.targetY - predictedPosition.targetY) * 0.3;
-					}
-				}
 				if (msg.messages !== undefined) {
 					player.messages = msg.messages;
 					// Add new messages to global chat
@@ -852,29 +818,6 @@ export function startGame({ userId, token }) {
 			if (control.direction !== "current") {
 				player.direction = control.direction;
 			}
-
-			// Client-side prediction: immediately update predicted position for movement keys
-			if (key === "up" || key === "down" || key === "left" || key === "right") {
-				const speed = player.speed || 1;
-				switch(key) {
-					case "up":
-						predictedPosition.targetY = predictedPosition.targetY - (TILE_SIZE * speed);
-						predictedPosition.mapY = Math.round(predictedPosition.targetY / TILE_SIZE);
-						break;
-					case "down":
-						predictedPosition.targetY = predictedPosition.targetY + (TILE_SIZE * speed);
-						predictedPosition.mapY = Math.round(predictedPosition.targetY / TILE_SIZE);
-						break;
-					case "left":
-						predictedPosition.targetX = predictedPosition.targetX - (TILE_SIZE * speed);
-						predictedPosition.mapX = Math.round(predictedPosition.targetX / TILE_SIZE);
-						break;
-					case "right":
-						predictedPosition.targetX = predictedPosition.targetX + (TILE_SIZE * speed);
-						predictedPosition.mapX = Math.round(predictedPosition.targetX / TILE_SIZE);
-						break;
-				}
-			}
 		}
 	});
 
@@ -992,15 +935,9 @@ export function startGame({ userId, token }) {
 		for (const id in players) {
 			const player = players[id];
 
-			// Use predicted position for local player, server position for others
 			if (id === playerId) {
-				// Interpolate predicted position
-				predictedPosition.pixelX = tileTransition(predictedPosition.pixelX, predictedPosition.targetX, time);
-				predictedPosition.pixelY = tileTransition(predictedPosition.pixelY, predictedPosition.targetY, time);
-
-				// Override player's render position with predicted position
-				player.renderPixelX = predictedPosition.pixelX;
-				player.renderPixelY = predictedPosition.pixelY;
+				player.renderPixelX = player.pixelX;
+				player.renderPixelY = player.pixelY;
 			} else {
 				// Use server-authoritative position for other players
 				player.pixelX = tileTransition(player.pixelX, player.targetX, time);
@@ -1383,29 +1320,6 @@ export function startGame({ userId, token }) {
 							player.action = btn.action;
 							if (btn.direction !== "current") {
 								player.direction = btn.direction;
-							}
-
-							// Client-side prediction for movement
-							if (btn.key === "up" || btn.key === "down" || btn.key === "left" || btn.key === "right") {
-								const speed = player.speed || 1;
-								switch(btn.key) {
-									case "up":
-										predictedPosition.targetY -= TILE_SIZE * speed;
-										predictedPosition.mapY = Math.round(predictedPosition.targetY / TILE_SIZE);
-										break;
-									case "down":
-										predictedPosition.targetY += TILE_SIZE * speed;
-										predictedPosition.mapY = Math.round(predictedPosition.targetY / TILE_SIZE);
-										break;
-									case "left":
-										predictedPosition.targetX -= TILE_SIZE * speed;
-										predictedPosition.mapX = Math.round(predictedPosition.targetX / TILE_SIZE);
-										break;
-									case "right":
-										predictedPosition.targetX += TILE_SIZE * speed;
-										predictedPosition.mapX = Math.round(predictedPosition.targetX / TILE_SIZE);
-										break;
-								}
 							}
 						}
 					}

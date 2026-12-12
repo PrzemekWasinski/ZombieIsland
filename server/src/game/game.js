@@ -1,5 +1,5 @@
 import { players, enemies, enemyNextID, drops, getNextDropID, getNextEnemyID, objects, getNextObjectID } from "./state.js";
-import { broadcast, spawnEnemy, getMap, isNearby, spawnDrop, updateStats, saveProgress, saveItem, spawnObject, broadcastToNearby, sendNearbyObjects } from "./functions.js";
+import { movePlayer, broadcast, spawnEnemy, getMap, isNearby, spawnDrop, updateStats, saveProgress, saveItem, spawnObject, broadcastToNearby, sendNearbyObjects } from "./functions.js";
 
 export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASSABLE_TILES, PLAYER_SPAWN, ENEMY_SPAWNS, OBJECT_SPAWNS, MAP, supabase, biomes) {
     let locationData = {};
@@ -153,6 +153,12 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
 
 
 
+        const occupiedTiles = new Set();
+        for (const id in objects) {
+            const object = objects[id];
+            occupiedTiles.add(object.mapY * MAP[0].length + object.mapX);
+        }
+
         for (const id in players) { //Update all players
             const player = players[id];
 
@@ -165,8 +171,6 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 }
             }
 
-            const currentTileX = Math.floor(player.pixelX / TILE_SIZE);
-            const currentTileY = Math.floor(player.pixelY / TILE_SIZE);
             let velocityX = 0;
             let velocityY = 0;
 
@@ -214,114 +218,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 velocityY *= normalizer;
             }
 
-            let newPixelX = player.pixelX + velocityX;
-            let newPixelY = player.pixelY + velocityY;
-            const newTileX = Math.floor(newPixelX / TILE_SIZE);
-            const newTileY = Math.floor(newPixelY / TILE_SIZE);
-
-            //Check horizontal movement
-            if (newTileX !== currentTileX) {
-                const checkX = newTileX;
-                const checkY = currentTileY;
-
-                //Check bounds
-                if (checkY < 0 || checkY >= MAP.length || checkX < 0 || checkX >= MAP[0].length) {
-                    newPixelX = velocityX > 0 ? currentTileX * TILE_SIZE + TILE_SIZE - 1 : currentTileX * TILE_SIZE;
-                } else {
-                    const nextTile = MAP[checkY][checkX];
-                    const isWater = nextTile === 0;
-                    let isPassable = PASSABLE_TILES.includes(nextTile);
-
-                    for (const id in objects) {
-                        const object = objects[id];
-                        if (object.mapX === checkX && object.mapY === checkY) {
-                            isPassable = false;
-                        }
-                    }
-
-                    //Movement rules based on boat state
-                    if (player.inBoat) {
-                        // In boatcan only move on water 
-                        if (!isWater) {
-                            newPixelX = velocityX > 0 ? currentTileX * TILE_SIZE + TILE_SIZE - 1 : currentTileX * TILE_SIZE;
-                        }
-                    } else {
-                        // On land can only move on passable tiles 
-                        if (!isPassable || isWater) {
-                            newPixelX = velocityX > 0 ? currentTileX * TILE_SIZE + TILE_SIZE - 1 : currentTileX * TILE_SIZE;
-                        }
-                    }
-                }
-            }
-
-            //Check vertical movement
-            if (newTileY !== currentTileY) {
-                const checkX = currentTileX;
-                const checkY = newTileY;
-
-                //Check bounds
-                if (checkY < 0 || checkY >= MAP.length || checkX < 0 || checkX >= MAP[0].length) {
-                    newPixelY = velocityY > 0 ? currentTileY * TILE_SIZE + TILE_SIZE - 1 : currentTileY * TILE_SIZE;
-                } else {
-                    const nextTile = MAP[checkY][checkX];
-                    const isWater = nextTile === 0;
-                    let isPassable = PASSABLE_TILES.includes(nextTile);
-
-                    for (const id in objects) {
-                        const object = objects[id];
-                        if (object.mapX === checkX && object.mapY === checkY) {
-                            isPassable = false;
-                        }
-                    }
-
-                    //Movement rules based on boat state
-                    if (player.inBoat) {
-                        if (!isWater) {
-                            newPixelY = velocityY > 0 ? currentTileY * TILE_SIZE + TILE_SIZE - 1 : currentTileY * TILE_SIZE;
-                        }
-                    } else {
-                        if (!isPassable || isWater) {
-                            newPixelY = velocityY > 0 ? currentTileY * TILE_SIZE + TILE_SIZE - 1 : currentTileY * TILE_SIZE;
-                        }
-                    }
-                }
-            }
-
-            //Check diagonal movement
-            if (newTileX !== currentTileX && newTileY !== currentTileY) {
-                const checkX = newTileX;
-                const checkY = newTileY;
-
-                //Check bounds
-                if (checkY < 0 || checkY >= MAP.length || checkX < 0 || checkX >= MAP[0].length) {
-                    newPixelX = player.pixelX;
-                    newPixelY = player.pixelY;
-                } else {
-                    const nextTile = MAP[checkY][checkX];
-                    const isWater = nextTile === 0;
-                    let isPassable = PASSABLE_TILES.includes(nextTile);
-
-                    for (const id in objects) {
-                        const object = objects[id];
-                        if (object.mapX === checkX && object.mapY === checkY) {
-                            isPassable = false;
-                        }
-                    }
-
-                    //Movement rules based on boat state
-                    if (player.inBoat) {
-                        if (!isWater) {
-                            newPixelX = player.pixelX;
-                            newPixelY = player.pixelY;
-                        }
-                    } else {
-                        if (!isPassable || isWater) {
-                            newPixelX = player.pixelX;
-                            newPixelY = player.pixelY;
-                        }
-                    }
-                }
-            }
+            const { newPixelX, newPixelY } = movePlayer(player, velocityX, velocityY, MAP, occupiedTiles);
 
             if (newPixelX !== player.pixelX || newPixelY !== player.pixelY) { //Update position if moved
                 player.pixelX = newPixelX;

@@ -239,9 +239,9 @@ export const objectImages = {
 	"Palm Tree": "../assets/objects/trees/palm_tree.png",
 	"Green Palm Tree": "../assets/objects/trees/green_palm_tree.png",
 
-	"Sell Chest": "../assets/objects/Interactable/sell-chest.png",
-	"Upgrades Chest": "../assets/objects/Interactable/upgrade-chest.png",
-	"Potions Chest": "../assets/objects/Interactable/potion-chest.png"
+	"Sell Shop": "../assets/map/Shops/sell-shop.png",
+	"Upgrades Shop": "../assets/map/Shops/upgrade-shop.png",
+	"Potion Shop": "../assets/map/Shops/potion-shop.png"
 }
 
 export const playerImages = {

@@ -1,5 +1,56 @@
-import { getNextDropID, getNextEnemyID } from "./state.js";
+import { config } from "../config/config.js";
+import { players, getNextDropID, getNextEnemyID } from "./state.js";
 import { getItemValue } from "../config/items.js";
+
+const size = config.TILE_SIZE;
+const halfWidth = config.PLAYER_HITBOX_WIDTH / 2;
+const halfHeight = config.PLAYER_HITBOX_HEIGHT / 2;
+
+export function overlapsTile(player, x, y) {
+    const distanceX = Math.abs(player.pixelX - (x + 0.5) * size);
+    const distanceY = Math.abs(player.pixelY - (y + 0.5) * size);
+    return distanceX < size / 2 + halfWidth && distanceY < size / 2 + halfHeight;
+}
+
+export function movePlayer(player, dx, dy, map, occupiedTiles) {
+    function blocked(x, y) {
+        const tile = map[y]?.[x];
+        if (player.inBoat) return tile !== 0;
+        if (!config.PASSABLE_TILES.includes(tile)) return true;
+        return occupiedTiles.has(y * map[0].length + x);
+    }
+
+    function moveAxis(position, delta, crossPosition, horizontal) {
+        if (delta === 0) return position;
+
+        const radius = horizontal ? halfWidth : halfHeight;
+        const crossRadius = horizontal ? halfHeight : halfWidth;
+        const first = Math.floor((crossPosition - crossRadius) / size);
+        const last = Math.ceil((crossPosition + crossRadius) / size) - 1;
+        const direction = Math.sign(delta);
+        const target = position + delta;
+        const edge = target + direction * radius;
+
+        //Check each tile crossed by the leading edge
+        let tile = Math.floor(position / size) + direction;
+        while (direction > 0 ? tile * size < edge : (tile + 1) * size > edge) {
+            for (let cross = first; cross <= last; cross++) {
+                const x = horizontal ? tile : cross;
+                const y = horizontal ? cross : tile;
+                if (!blocked(x, y)) continue;
+
+                if (direction > 0) return Math.max(position, tile * size - radius);
+                return Math.min(position, (tile + 1) * size + radius);
+            }
+            tile += direction;
+        }
+        return target;
+    }
+
+    const newPixelX = moveAxis(player.pixelX, dx, player.pixelY, true);
+    const newPixelY = moveAxis(player.pixelY, dy, newPixelX, false);
+    return { newPixelX, newPixelY };
+}
 
 export function broadcast(data, wss, exclude) { //Send data to all clients
 	const msg = JSON.stringify(data);
@@ -248,6 +299,10 @@ export function spawnObject(objects, PASSABLE_TILES, MAP, objectID, TILE_SIZE, b
 	// Check if current tile is only base passable tiles (1, 2, 3, or 4)
 	if (!PASSABLE_TILES.includes(MAP[y][x])) {
 		return null; // Object should only spawn on center tiles
+	}
+
+	for (const id in players) {
+		if (overlapsTile(players[id], x, y)) return null;
 	}
 
 	// Check if all surrounding tiles (4 directions) are also passable

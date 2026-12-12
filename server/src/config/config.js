@@ -10,6 +10,8 @@ import { objectSpawns } from "./objectSpawns.js"
 
 export const config = {
     TILE_SIZE: 64,
+    PLAYER_HITBOX_WIDTH: 24,
+    PLAYER_HITBOX_HEIGHT: 24,
     VISIBLE_TILES_X: 32,
     VISIBLE_TILES_Y: 24,
     PASSABLE_TILES: [

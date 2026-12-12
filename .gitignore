@@ -1,3 +1,5 @@
-/server/node_modules
-/server/.env
-/client/assets
+server/node_modules
+server/.env
+client/assets
+TODO.md
+FutureAssets/
