@@ -1,6 +1,6 @@
 import { loadImages, sprites, playerImages, boatSprite } from "./images.js";
 import {
-	drawMap, drawPlayer, drawEnemy, drawDrop, drawObject, drawInventory, isNearby,
+	applyCameraZoom, drawMap, drawPlayer, drawEnemy, drawDrop, drawObject, drawInventory, isNearby,
 	drawHUD, drawShopInventory, drawChatBox, drawPickupNotifications, drawChatToggleButton,
 	drawMinimap, drawMobileChatBox, drawMobileKeyboard
 } from "./functions.js"
@@ -24,6 +24,7 @@ export function startGame({ userId, token }) {
 
 	const canvas = document.getElementById("game");
 	const ctx = canvas.getContext("2d");
+	const CAMERA_ZOOM = 1.250;
 	const TILE_SIZE = 64; //Tile size in pixels
 
 	let mouseLeftX = 0;
@@ -992,6 +993,9 @@ export function startGame({ userId, token }) {
 		// Clear canvas
 		ctx.clearRect(0, 0, canvas.width, canvas.height);
 
+		ctx.save();
+		applyCameraZoom(currentPlayer, CAMERA_ZOOM);
+
 		drawMap(currentPlayer, waterSprite, waterFrameIndex, WATER_FRAME_SIZE);
 
 		//Draw other players
@@ -1121,7 +1125,10 @@ export function startGame({ userId, token }) {
 				frameAmount = boatSprite.frameCount;
 			} else {
 				const sprite = playerImages[player.action];
-				if (!sprite) return;
+				if (!sprite) {
+					ctx.restore();
+					return;
+				}
 				frameAmount = sprite[1];
 			}
 
@@ -1168,6 +1175,8 @@ export function startGame({ userId, token }) {
 			const sprite = playerImages[player.action];
 			drawPlayer(currentPlayer, true, currentPlayer, sprite);
 		}
+
+		ctx.restore();
 
 		// Check if player has moved too far from shop/sell inventory
 		if ((inShopInventory || inSellInventory) && shopPosition && players[playerId]) {

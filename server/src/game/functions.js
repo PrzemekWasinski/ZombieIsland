@@ -326,6 +326,11 @@ export function spawnObject(objects, PASSABLE_TILES, MAP, objectID, TILE_SIZE, b
 		}
 	}
 
+	for (const id in objects) {
+		const object = objects[id];
+		if (object.mapX === x && object.mapY === y) return null;
+	}
+
 	objects[objectID] = {
 		id: objectID,
 		mapX: x,

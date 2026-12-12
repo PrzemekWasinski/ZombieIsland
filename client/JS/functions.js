@@ -8,6 +8,28 @@ const halfCanvasWidth = canvas.width / 2; //Half canvas width
 const halfCanvasHeight = canvas.height / 2; //Half canvas height
 const halfTileSize = tileSize / 2; //Half tile size
 
+function getTileOrigin(player) {
+    const renderX = player.renderPixelX ?? player.pixelX;
+    const renderY = player.renderPixelY ?? player.pixelY;
+    return {
+        x: Math.round(halfCanvasWidth - renderX),
+        y: Math.round(halfCanvasHeight - renderY)
+    };
+}
+
+export function applyCameraZoom(player, zoom) {
+    const origin = getTileOrigin(player);
+    const scale = Math.round(tileSize * zoom) / tileSize;
+    const x = halfCanvasWidth + (origin.x - halfCanvasWidth) * scale;
+    const y = halfCanvasHeight + (origin.y - halfCanvasHeight) * scale;
+
+    //Align the zoomed tile grid to whole pixels
+    const offsetX = Math.round(x) - origin.x * scale;
+    const offsetY = Math.round(y) - origin.y * scale;
+    ctx.setTransform(scale, 0, 0, scale, offsetX, offsetY);
+    ctx.imageSmoothingEnabled = false;
+}
+
 export function drawMap(currentPlayer, waterSprite, waterFrameIndex, waterFrameSize) { //Draw game map
     if (!currentPlayer.map) {
         return;
@@ -17,10 +39,9 @@ export function drawMap(currentPlayer, waterSprite, waterFrameIndex, waterFrameS
     const centerTileX = Math.floor(map[0].length / 2);
     const centerTileY = Math.floor(map.length / 2);
 
-    const renderX = currentPlayer.renderPixelX !== undefined ? currentPlayer.renderPixelX : currentPlayer.pixelX;
-    const renderY = currentPlayer.renderPixelY !== undefined ? currentPlayer.renderPixelY : currentPlayer.pixelY;
-    const modX = renderX % tileSize;
-    const modY = renderY % tileSize;
+    const origin = getTileOrigin(currentPlayer);
+    const left = origin.x + (currentPlayer.mapX - centerTileX) * tileSize;
+    const top = origin.y + (currentPlayer.mapY - centerTileY) * tileSize;
 
     // Tile type constants
     const WATER = 0;
@@ -47,8 +68,8 @@ export function drawMap(currentPlayer, waterSprite, waterFrameIndex, waterFrameS
         for (let x = 0; x < map[y].length; x++) {
             const tileValue = map[y][x];
 
-            const screenX = Math.round(halfCanvasWidth + (x - centerTileX) * tileSize - modX);
-            const screenY = Math.round(halfCanvasHeight + (y - centerTileY) * tileSize - modY);
+            const screenX = left + x * tileSize;
+            const screenY = top + y * tileSize;
 
             // Draw water tiles where map value is 0
             if (tileValue === WATER) {
@@ -375,14 +396,9 @@ export function drawEnemy(enemy, currentPlayer, sprite) {
 }
 
 export function drawObject(object, currentPlayer) {
-    const currentRenderX = currentPlayer.renderPixelX !== undefined ? currentPlayer.renderPixelX : currentPlayer.pixelX;
-    const currentRenderY = currentPlayer.renderPixelY !== undefined ? currentPlayer.renderPixelY : currentPlayer.pixelY;
-
-    let screenX, screenY;
-    const relativeX = object.pixelX - currentRenderX;
-    const relativeY = object.pixelY - currentRenderY;
-    screenX = Math.round(halfCanvasWidth - halfTileSize + relativeX);
-    screenY = Math.round(halfCanvasHeight - halfTileSize + relativeY);
+    const origin = getTileOrigin(currentPlayer);
+    const screenX = origin.x + object.mapX * tileSize;
+    const screenY = origin.y + object.mapY * tileSize;
 
     if ( //Skip if off screen
         screenX < -tileSize || screenX > canvas.width ||
