@@ -264,20 +264,35 @@ export function startGame({ userId, token }) {
 	let shopName = "";
 	let shopPosition = null; // Store shop position when opened
 	let inventory = {};
-	const slots = Array.from({ length: 32 }, () => ({ key: null }));
+	const STACK_SIZE = 99;
+	const slots = Array.from({ length: 32 }, () => ({ stack: null }));
 	let drag = null;
 
-	function updateInventory(next) {
+	function updateInventory(next, dropped) {
 		inventory = next;
-		const remaining = new Set(Object.keys(next).filter(key => next[key].itemAmount > 0));
 		for (const slot of slots) {
-			if (!remaining.delete(slot.key)) slot.key = null;
+			const stack = slot.stack;
+			if (!stack) continue;
+			if (dropped?.key === stack.itemName && dropped.index !== undefined) {
+				if (stack.index === dropped.index) {
+					slot.stack = null;
+					continue;
+				}
+				if (stack.index > dropped.index) stack.index--;
+			}
+			const total = next[stack.itemName]?.itemAmount ?? 0;
+			stack.itemAmount = Math.min(STACK_SIZE, total - stack.index * STACK_SIZE);
+			if (stack.itemAmount <= 0) slot.stack = null;
 		}
-		if (drag && !drag.source.key) drag = null;
-		for (const key of remaining) {
-			const empty = slots.find(slot => !slot.key);
-			if (!empty) break;
-			empty.key = key;
+		if (drag && !drag.source.stack) drag = null;
+
+		for (const { itemName, itemAmount } of Object.values(next)) {
+			for (let index = 0; index * STACK_SIZE < itemAmount; index++) {
+				if (slots.some(slot => slot.stack?.itemName === itemName && slot.stack.index === index)) continue;
+				const empty = slots.find(slot => !slot.stack);
+				if (!empty) return;
+				empty.stack = { itemName, index, itemAmount: Math.min(STACK_SIZE, itemAmount - index * STACK_SIZE) };
+			}
 		}
 	}
 
@@ -292,7 +307,7 @@ export function startGame({ userId, token }) {
 	function beginItemDrag(event, id) {
 		if (!inInventory || inShopInventory || inSellInventory || mobileKeyboardVisible || drag) return false;
 		const { x, y, target } = itemPointer(event);
-		if (!target?.key) return false;
+		if (!target?.stack) return false;
 		drag = { id, source: target, startX: x, startY: y, time: Date.now(), active: false };
 		return true;
 	}
@@ -308,11 +323,24 @@ export function startGame({ userId, token }) {
 
 	function finishItemDrag(event, id) {
 		if (!moveItemDrag(event, id)) return false;
-		const { source, target, active, startX, startY, time } = drag;
+		const { source, target, active, startX, startY, time, x, y } = drag;
 		drag = null;
-		if (!inInventory || !target) return true;
-		if (source !== target) {
-			[source.key, target.key] = [target.key, source.key];
+		if (!inInventory) return true;
+		if (!target) {
+			const outside = Math.abs(x - canvas.width / 2) > 480 || Math.abs(y - canvas.height / 2) > 300;
+			if (active && outside) {
+				socket.send(JSON.stringify({
+					type: "keydown",
+					dir: "deleteItem",
+					pressed: true,
+					playerID: userId,
+					item: source.stack.itemName,
+					stackIndex: source.stack.index,
+					stackAmount: source.stack.itemAmount
+				}));
+			}
+		} else if (source !== target) {
+			[source.stack, target.stack] = [target.stack, source.stack];
 		} else if (!active) {
 			const drop = id === "mouse"
 				? !isMobile && startX >= source.x + 52 && startY < source.y + 28
@@ -322,7 +350,7 @@ export function startGame({ userId, token }) {
 				dir: drop ? "deleteItem" : "consumeItem",
 				pressed: true,
 				playerID: userId,
-				item: inventory[source.key].itemName
+				item: source.stack.itemName
 			}));
 		}
 		return true;
@@ -657,7 +685,7 @@ export function startGame({ userId, token }) {
 								});
 							}
 						}
-						updateInventory(msg.inventory);
+						updateInventory(msg.inventory, msg.droppedStack);
 					}
 				}
 
@@ -824,7 +852,7 @@ export function startGame({ userId, token }) {
 	let mobileKeyboardData = null; // Store keyboard key positions
 
 	window.addEventListener("keydown", (e) => {
-		if (e.repeat && controls[e.key]?.key === "interact") return;
+		if (e.repeat && (e.key === "Escape" || controls[e.key]?.key === "interact")) return;
 
 		// Close controls menu on any key press when open
 		if (inControlsMenu) {
@@ -898,11 +926,12 @@ export function startGame({ userId, token }) {
 				inputString = inputString.slice(0, -1);
 			}
 		} else if ("Escape" === e.key) {
-			// Toggle controls menu - closing is handled at top of function
-			if (!inControlsMenu) {
+			if (inInventory) {
 				inInventory = false;
-				inControlsMenu = true;
+				drag = null;
+				return;
 			}
+			inControlsMenu = true;
 		} else if ("i" === e.key) {
 			inInventory = !inInventory;
 		} 
@@ -1703,7 +1732,7 @@ export function startGame({ userId, token }) {
 
 			for (const slot of slots) {
 				if (drag?.active && drag.source === slot) continue;
-				const currentItem = inventory[slot.key];
+				const currentItem = slot.stack;
 				if (currentItem?.itemAmount > 0) {
 					const deleteButtonX = slot.x + 80 - deleteButtonSize;
 					const deleteButtonY = slot.y;
@@ -1733,7 +1762,7 @@ export function startGame({ userId, token }) {
 			}
 		}
 
-		if (inInventory && drag?.active) drawDraggedItem(inventory[drag.source.key], drag);
+		if (inInventory && drag?.active) drawDraggedItem(drag.source.stack, drag);
 		requestAnimationFrame(draw);
 	}
 

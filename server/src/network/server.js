@@ -1,7 +1,7 @@
 import { WebSocketServer } from "ws";
 import http from "http";
 import { createClient } from "@supabase/supabase-js";
-import { inCombatRange, startKnockback, getInteraction, placeBoat, changeBoatState, broadcast, updateStats, getMap, deleteItem, broadcastToNearby, getAttackObject, getNearbyObjects, sendNearbyDrops, saveProgress, spawnDrop, saveItem } from "../game/functions.js";
+import { inCombatRange, startKnockback, getInteraction, placeBoat, changeBoatState, broadcast, updateStats, getMap, deleteItem, broadcastToNearby, getAttackObject, getNearbyObjects, sendNearbyDrops, saveProgress, spawnDrop, saveItem, inventorySpace, stackAmount } from "../game/functions.js";
 import { players, enemies, getNextId, objectsByTile, destroyedObjects, drops, getNextDropID } from "../game/state.js";
 import { startGame } from "../game/game.js";
 import { shops } from "../config/shop.js";
@@ -16,7 +16,7 @@ const getSerializablePlayer = (player) => {
 	return serializablePlayer;
 };
 
-function sendInventoryUpdate(player) {
+function sendInventoryUpdate(player, droppedStack) {
 	if (player.ws.readyState !== 1) return;
 	player.ws.send(JSON.stringify({
 		type: "update",
@@ -25,6 +25,7 @@ function sendInventoryUpdate(player) {
 		health: player.health,
 		maxHealth: player.maxHealth,
 		inventory: player.inventory,
+		droppedStack,
 		speed: player.speed,
 		damage: player.damage
 	}));
@@ -384,7 +385,10 @@ export async function startWebSocket(config, url, apiKey) {
 							const itemName = targetPlayer.inventory[data.item].itemName;
 
 							// Check if item amount is greater than 0
-							if (targetPlayer.inventory[data.item].itemAmount > 0) {
+							const item = targetPlayer.inventory[data.item];
+							const amount = data.stackIndex === undefined ? 1 : stackAmount(item.itemAmount, data.stackIndex);
+							if (data.stackIndex !== undefined && data.stackAmount !== amount) return;
+							if (amount > 0 && item.itemAmount >= amount) {
 								// Find valid adjacent tile (base tiles 0, 1, 2, 3, 4 only)
 								const validTiles = [0, 1, 2, 3, 4];
 								const adjacentOffsets = [
@@ -418,14 +422,17 @@ export async function startWebSocket(config, url, apiKey) {
 								if (dropPosition) {
 									// Remove item from inventory
 									try {
-										const success = await deleteItem(itemName, targetPlayer.dbID, supabase, targetPlayer, data.item);
+										item.itemAmount -= amount;
+										sendInventoryUpdate(targetPlayer, { key: data.item, index: data.stackIndex });
+										const { pixelX, pixelY } = targetPlayer;
+										const success = await deleteItem(itemName, targetPlayer.dbID, supabase, amount);
 										if (success) {
 											// Create drop at valid tile position
 											const dropID = getNextDropID();
-											const dropData = { name: itemName };
+											const dropData = { name: itemName, quantity: amount };
 
 											// Spawn drop on the valid tile
-											spawnDrop(dropData, targetPlayer.pixelX, targetPlayer.pixelY, dropID, drops, TILE_SIZE, dropPosition.offsetX, dropPosition.offsetY);
+											spawnDrop(dropData, pixelX, pixelY, dropID, drops, TILE_SIZE, dropPosition.offsetX, dropPosition.offsetY);
 
 											// Broadcast new drop to nearby players
 											const drop = drops[dropID];
@@ -440,18 +447,9 @@ export async function startWebSocket(config, url, apiKey) {
 													pixelY: drop.pixelY
 												}, wss, players);
 											}
-
-											// Send updated inventory to the player immediately
-											if (targetPlayer.ws && targetPlayer.ws.readyState === 1) {
-												targetPlayer.ws.send(JSON.stringify({
-													type: "update",
-													id: targetPlayer.id,
-													inventory: targetPlayer.inventory
-												}));
-											}
-
 										} else {
-											console.log("Failed to delete item from inventory");
+											item.itemAmount += amount;
+											sendInventoryUpdate(targetPlayer);
 										}
 									} catch (err) {
 										console.error("Failed to drop item:", err);
@@ -492,6 +490,7 @@ export async function startWebSocket(config, url, apiKey) {
 								return;
 							}
 
+							if (isPotion && !inventorySpace(player.inventory, data.item)) return;
 							player.gold -= itemPrice;
 
 							if (isUpgrade) {
@@ -516,12 +515,6 @@ export async function startWebSocket(config, url, apiKey) {
 										itemAmount: 1
 									};
 								} else {
-									// Check if adding would exceed 999 limit
-									if (player.inventory[data.item].itemAmount >= 999) {
-										// Inventory full for this item, refund the player
-										player.gold += itemPrice;
-										return;
-									}
 									player.inventory[data.item].itemAmount++;
 								}
 
@@ -557,7 +550,7 @@ export async function startWebSocket(config, url, apiKey) {
 
 								// Update database for item
 								try {
-									const success = await deleteItem(itemName, player.dbID, supabase, player, data.item);
+									const success = await deleteItem(itemName, player.dbID, supabase);
 									if (!success) {
 										console.log("Failed to sell item in DB");
 									}
@@ -600,7 +593,7 @@ export async function startWebSocket(config, url, apiKey) {
 
 								// Update database for item
 								try {
-									const success = await deleteItem(itemName, targetPlayer.dbID, supabase, targetPlayer, data.item);
+									const success = await deleteItem(itemName, targetPlayer.dbID, supabase);
 									if (!success) {
 										console.log("Failed to consume item in DB");
 									}

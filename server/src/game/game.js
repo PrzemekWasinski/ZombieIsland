@@ -1,6 +1,6 @@
 import { players, enemies, destroyedObjects, drops, getNextDropID, getNextEnemyID, objects, objectsByTile, getNextObjectID } from "./state.js";
 import { config } from "../config/config.js";
-import { inCombatRange, startKnockback, advanceKnockback, getInteraction, movePlayer, spawnEnemy, getMap, isNearby, spawnDrop, saveProgress, saveItem, spawnObject, broadcastToNearby, getNearbyObjects } from "./functions.js";
+import { inCombatRange, startKnockback, advanceKnockback, getInteraction, movePlayer, spawnEnemy, getMap, isNearby, spawnDrop, saveProgress, saveItem, inventorySpace, spawnObject, broadcastToNearby, getNearbyObjects } from "./functions.js";
 
 export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASSABLE_TILES, PLAYER_SPAWN, ENEMY_SPAWNS, OBJECT_SPAWNS, MAP, supabase, biomes) {
     const occupiedTiles = objectsByTile;
@@ -587,31 +587,20 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                         break;
                     }
 
-                    //If not add it to inventory
-                    if (!player.inventory[drop.name]) {
-                        player.inventory[drop.name] = {
-                            itemName: drop.name,
-                            itemAmount : 1,
-                            itemValue: drop.value || 10 // Store the item's sell value
-                        };
+                    const quantity = drop.quantity ?? 1;
+                    const pickedUp = Math.min(quantity, inventorySpace(player.inventory, drop.name));
+                    if (!pickedUp) continue;
 
-                        saveItem(drop.name, player.dbID, supabase);
-                    } else {
-                        // Check if adding would exceed 999 limit
-                        if (player.inventory[drop.name].itemAmount >= 999) {
-                            continue; // Skip this drop, inventory full for this item
-                        }
-                        player.inventory[drop.name].itemAmount++;
-                        // Update value if it doesn't exist (for old items)
-                        if (!player.inventory[drop.name].itemValue) {
-                            player.inventory[drop.name].itemValue = drop.value || 10;
-                        }
-                        saveItem(drop.name, player.dbID, supabase);
-                    }
+                    const item = player.inventory[drop.name] ??= {
+                        itemName: drop.name,
+                        itemAmount: 0
+                    };
+                    item.itemValue ??= drop.value || 10;
+                    item.itemAmount += pickedUp;
+                    saveItem(drop.name, player.dbID, supabase, pickedUp);
 
-                    //Save immediately to database
-
-                    deadDrops.push(dropID);
+                    drop.quantity = quantity - pickedUp;
+                    if (!drop.quantity) deadDrops.push(dropID);
 
                     // Send inventory update only to this player
                     if (player.ws && player.ws.readyState === 1) {

@@ -270,108 +270,57 @@ export async function saveProgress(player, supabase) {
 	}
 }
     
-export async function saveItem(dropName, playerID, supabase) {
-	const key = `${playerID}-${dropName}`;
-	try {
-		// Fetch all matching items (handles duplicate entries)
-		const { data: dropDataArray, error: fetchError } = await supabase
-			.from("InventoryItems")
-			.select("*")
-			.eq("playerID", playerID)
-			.eq("itemName", dropName);
+const STACK_SIZE = 99;
+const SLOT_COUNT = 32;
 
-		if (fetchError) {
-			console.log(`Failed to fetch item: ${dropName}`, fetchError);
-			return false;
-		}
-
-		// If items exist (even duplicates)
-		if (dropDataArray && dropDataArray.length > 0) {
-			const dropData = dropDataArray[0]; // Use first item
-
-			if (dropData.itemAmount >= 999) {
-				return false;
-			} else {
-				// Update ALL matching items to keep them in sync
-				const { error: updateError } = await supabase
-					.from("InventoryItems")
-					.update({
-						"itemAmount": dropData.itemAmount + 1,
-						"itemName": dropName
-					})
-					.eq("playerID", playerID)
-					.eq("itemName", dropName);
-
-				if (updateError) {
-					console.log(`Failed to update item: ${dropName}`, updateError);
-					return false;
-				}
-			}
-		} else {
-			// No items found, insert a new one
-			const { error: insertError } = await supabase
-				.from("InventoryItems")
-				.insert({
-					"playerID": playerID,
-					"itemName": dropName,
-					"itemAmount": 1
-				});
-
-			if (insertError) {
-				console.log(`Failed to insert item: ${dropName}`, insertError);
-				return false;
-			}
-		}
-
-		return true;
-	} catch (error) {
-		console.log(`Error saving item ${dropName}:`, error);
-		return false;
+export function inventorySpace(inventory, name) {
+	let used = 0;
+	for (const item of Object.values(inventory)) {
+		used += Math.ceil(item.itemAmount / STACK_SIZE);
 	}
+	const remainder = (inventory[name]?.itemAmount ?? 0) % STACK_SIZE;
+	const partial = remainder ? STACK_SIZE - remainder : 0;
+	return Math.max(0, SLOT_COUNT - used) * STACK_SIZE + partial;
 }
 
-export async function deleteItem(dropName, playerID, supabase, player, item) {
-  try {
-    // Fetch all matching items (handles duplicate entries)
-    const { data: items, error: fetchError } = await supabase
-      .from("InventoryItems")
-      .select("itemAmount")
-      .eq("playerID", playerID)
-      .eq("itemName", dropName);
+export function stackAmount(total, index) {
+	if (!Number.isSafeInteger(index) || index < 0 || index >= SLOT_COUNT) return 0;
+	return Math.max(0, Math.min(STACK_SIZE, total - index * STACK_SIZE));
+}
 
-    if (fetchError || !items || items.length === 0) {
-      console.error(`Item not found: ${dropName}`, fetchError);
-      return false;
-    }
+const itemWrites = new Map();
 
-    // Use the first item if there are duplicates
-    const firstItem = items[0];
+function changeItem(name, playerID, supabase, delta) {
+	const key = playerID + "-" + name;
+	const previous = itemWrites.get(key) ?? Promise.resolve();
+	const pending = previous.then(async () => {
+		const table = () => supabase.from("InventoryItems");
+		const match = query => query.eq("playerID", playerID).eq("itemName", name);
+		const { data, error } = await match(table().select("itemAmount"));
+		if (error) throw error;
+		const itemAmount = (data[0]?.itemAmount ?? 0) + delta;
+		if (itemAmount < 0) return false;
+		const result = data.length
+			? await match(table().update({ itemAmount }))
+			: await table().insert({ playerID, itemName: name, itemAmount });
+		if (result.error) throw result.error;
+		return true;
+	}).catch(error => {
+		console.error("Failed to save inventory item", name, error);
+		return false;
+	}).finally(() => {
+		if (itemWrites.get(key) === pending) itemWrites.delete(key);
+	});
+	itemWrites.set(key, pending);
+	return pending;
+}
 
-    if (firstItem.itemAmount <= 0) {
-      console.log(`No ${dropName} left to delete`);
-      return false;
-    }
+export function saveItem(name, playerID, supabase, amount = 1) {
+	return changeItem(name, playerID, supabase, amount);
+}
 
-    // Update ALL matching items to prevent inconsistency
-    const { data, error } = await supabase
-      .from("InventoryItems")
-      .update({ itemAmount: firstItem.itemAmount - 1 })
-      .eq("playerID", playerID)
-      .eq("itemName", dropName)
-      .select("itemAmount");
-
-    player.inventory[item].itemAmount = firstItem.itemAmount - 1;
-
-    if (error) {
-      console.error(`Failed to update item: ${dropName}`, error);
-      return false;
-    }
-
-    return true;
-  } catch (error) {
-    console.error(`Error deleting item ${dropName}:`, error);
-    return false;
-  }
+export function deleteItem(name, playerID, supabase, amount = 1) {
+	return changeItem(name, playerID, supabase, -amount);
 }
 
 export async function updateStats(key, newValue, supabase) {
@@ -578,6 +527,7 @@ export function spawnDrop(dropData, x, y, id, drops, TILE_SIZE, offsetX = 0, off
 	drops[id] = {
 		id: id,
 		name: dropData.name,
+		quantity: dropData.quantity ?? 1,
 		mapX: Math.floor(finalX / TILE_SIZE),
 		mapY: Math.floor(finalY / TILE_SIZE),
 		pixelX: finalX,

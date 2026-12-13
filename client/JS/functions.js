@@ -568,8 +568,8 @@ export function drawPlayer(player, isCurrentPlayer, currentPlayer, sprite) { //D
             x: screenX + halfTileSize,
             y: screenY - 10
         });
-        drawHealthBar(player, screenX, screenY);
     }
+    drawHealthBar(player, screenX, screenY);
 
     // Show messages for all players (filter out old messages and system messages)
     const currentTime = Date.now();
@@ -797,7 +797,6 @@ export function drawInventory(inventory, title = "Inventory", slots, drag) {
     const items = Object.values(inventory).filter(item => item.itemAmount > 0);
     const itemSize = 80;
     const columns = 8;
-    const rows = 4;
     const startX = panelX + (showEquipment ? 224 : 40);
     const startY = panelY + (showEquipment ? 104 : 80);
     const rightPadding = showEquipment ? 24 : 40;
@@ -816,14 +815,14 @@ export function drawInventory(inventory, title = "Inventory", slots, drag) {
         drawGameText("Items", startX, panelY + 86);
         ctx.textAlign = "right";
         ctx.fillStyle = "#d6dde8";
-        drawGameText(items.length + " / " + columns * rows, panelX + panelWidth - rightPadding, panelY + 86);
+        drawGameText(slots.filter(slot => slot.stack).length + " / " + slots.length, panelX + panelWidth - rightPadding, panelY + 86);
         drawEquipmentSlots(panelX + 18, startY);
     }
 
     const slotCount = showEquipment ? slots.length : items.length;
     for (let index = 0; index < slotCount; index++) {
         const slot = showEquipment ? slots[index] : null;
-        const item = slot ? inventory[slot.key] : items[index];
+        const item = slot ? slot.stack : items[index];
         const x = startX + (index % columns) * stepX;
         const y = startY + Math.floor(index / columns) * stepY;
         if (slot) {
