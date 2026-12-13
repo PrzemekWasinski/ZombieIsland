@@ -1,6 +1,6 @@
-import { loadImages, sprites, playerImages, boatSprite } from "./images.js";
+import { DEFAULT_EQUIPMENT, loadImages, sprites, playerImages, boatSprite } from "./images.js";
 import {
-	setGameFont, drawGameText, drawControls, applyCameraZoom, drawDamageNumbers, drawMap, drawPlayer, drawPlayerNames, drawEnemy, drawDrop, drawObject, drawInventory, isNearby,
+	setGameFont, drawGameText, drawControls, applyCameraZoom, drawDamageNumbers, drawMap, drawPlayer, drawPlayerNames, drawEnemy, drawDrop, drawObject, drawInventory, drawDraggedItem, isNearby,
 	drawInteractionPrompt, drawHUD, drawShopInventory, drawChatBox, drawPickupNotifications, drawChatToggleButton,
 	getWorldTime, drawWorldLighting, drawMinimap, drawMobileChatBox, drawMobileKeyboard
 } from "./functions.js"
@@ -47,7 +47,7 @@ export function startGame({ userId, token }) {
 		if (e.button === 0) {
 			mouseLeftX = (e.clientX - rect.left) * scaleX;
 			mouseLeftY = (e.clientY - rect.top) * scaleY;
-			mouseLeftClicked = true;
+			if (!beginItemDrag(e, "mouse")) mouseLeftClicked = true;
 		}
 	});
 
@@ -62,8 +62,9 @@ export function startGame({ userId, token }) {
 
 	canvas.addEventListener('touchstart', (e) => {
 		e.preventDefault();
-		for (let i = 0; i < e.touches.length; i++) {
-			const touch = e.touches[i];
+		for (let i = 0; i < e.changedTouches.length; i++) {
+			const touch = e.changedTouches[i];
+			if (beginItemDrag(touch, touch.identifier)) continue;
 			const touchX = (touch.clientX - rect.left) * scaleX;
 			const touchY = (touch.clientY - rect.top) * scaleY;
 
@@ -84,6 +85,7 @@ export function startGame({ userId, token }) {
 		e.preventDefault();
 		for (let i = 0; i < e.changedTouches.length; i++) {
 			const touch = e.changedTouches[i];
+			if (finishItemDrag(touch, touch.identifier)) continue;
 			const touchEndX = (touch.clientX - rect.left) * scaleX;
 			const touchEndY = (touch.clientY - rect.top) * scaleY;
 			const touchStartTime = touchStartTimes.get(touch.identifier);
@@ -91,7 +93,6 @@ export function startGame({ userId, token }) {
 			const touchDuration = Date.now() - (touchStartTime || 0);
 
 
-			const isHold = touchDuration > 500; // 500ms = hold
 			const moveDist = touchStartPos ? Math.sqrt(Math.pow(touchEndX - touchStartPos.x, 2) + Math.pow(touchEndY - touchStartPos.y, 2)) : 0;
 			const isTap = touchDuration < 500 && moveDist < 20;
 
@@ -171,40 +172,8 @@ export function startGame({ userId, token }) {
 			} 
 
 
-			if (isTap || isHold) {
-				if (inInventory && !inShopInventory && !inSellInventory) {
-					for (const item in inventory) {
-						const currentItem = inventory[item];
-						if (currentItem.itemAmount > 0) {
-							if (touchEndX >= currentItem.xPosition && touchEndX <= currentItem.xPosition + 80 &&
-							    touchEndY >= currentItem.yPosition && touchEndY <= currentItem.yPosition + 80) {
-
-								if (isHold) {
-									// Hold = drop item
-									socket.send(JSON.stringify({
-										type: "keydown",
-										dir: "deleteItem",
-										pressed: true,
-										playerID: userId,
-										item: currentItem.itemName
-									}));
-								} else if (isTap) {
-									// Tap = consume item
-									socket.send(JSON.stringify({
-										type: "keydown",
-										dir: "consumeItem",
-										pressed: true,
-										playerID: userId,
-										item: currentItem.itemName
-									}));
-								}
-								break;
-							}
-						}
-					}
-				}
-		
-				else if (inShopInventory && isTap) {
+			if (isTap) {
+				if (inShopInventory) {
 					const now = Date.now();
 					if (now - lastShopPurchaseTime >= SHOP_PURCHASE_COOLDOWN) {
 						for (const item in shopInventory) {
@@ -234,7 +203,7 @@ export function startGame({ userId, token }) {
 					}
 				}
 	
-				else if (inSellInventory && isTap) {
+				else if (inSellInventory) {
 					const now = Date.now();
 					if (now - lastShopPurchaseTime >= SHOP_PURCHASE_COOLDOWN) {
 						for (const item in inventory) {
@@ -264,8 +233,9 @@ export function startGame({ userId, token }) {
 
 	canvas.addEventListener('touchmove', (e) => {
 		e.preventDefault();
-		for (let i = 0; i < e.touches.length; i++) {
-			const touch = e.touches[i];
+		for (let i = 0; i < e.changedTouches.length; i++) {
+			const touch = e.changedTouches[i];
+			if (moveItemDrag(touch, touch.identifier)) continue;
 			const touchX = (touch.clientX - rect.left) * scaleX;
 			const touchY = (touch.clientY - rect.top) * scaleY;
 
@@ -294,6 +264,83 @@ export function startGame({ userId, token }) {
 	let shopName = "";
 	let shopPosition = null; // Store shop position when opened
 	let inventory = {};
+	const slots = Array.from({ length: 32 }, () => ({ key: null }));
+	let drag = null;
+
+	function updateInventory(next) {
+		inventory = next;
+		const remaining = new Set(Object.keys(next).filter(key => next[key].itemAmount > 0));
+		for (const slot of slots) {
+			if (!remaining.delete(slot.key)) slot.key = null;
+		}
+		if (drag && !drag.source.key) drag = null;
+		for (const key of remaining) {
+			const empty = slots.find(slot => !slot.key);
+			if (!empty) break;
+			empty.key = key;
+		}
+	}
+
+	function itemPointer(event) {
+		const bounds = canvas.getBoundingClientRect();
+		const x = (event.clientX - bounds.left) * canvas.width / bounds.width;
+		const y = (event.clientY - bounds.top) * canvas.height / bounds.height;
+		const target = slots.find(slot => x >= slot.x && x < slot.x + 80 && y >= slot.y && y < slot.y + 80);
+		return { x, y, target };
+	}
+
+	function beginItemDrag(event, id) {
+		if (!inInventory || inShopInventory || inSellInventory || mobileKeyboardVisible || drag) return false;
+		const { x, y, target } = itemPointer(event);
+		if (!target?.key) return false;
+		drag = { id, source: target, startX: x, startY: y, time: Date.now(), active: false };
+		return true;
+	}
+
+	function moveItemDrag(event, id) {
+		if (drag?.id !== id) return false;
+		Object.assign(drag, itemPointer(event));
+		if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) > (id === "mouse" ? 6 : 20)) {
+			drag.active = true;
+		}
+		return true;
+	}
+
+	function finishItemDrag(event, id) {
+		if (!moveItemDrag(event, id)) return false;
+		const { source, target, active, startX, startY, time } = drag;
+		drag = null;
+		if (!inInventory || !target) return true;
+		if (source !== target) {
+			[source.key, target.key] = [target.key, source.key];
+		} else if (!active) {
+			const drop = id === "mouse"
+				? !isMobile && startX >= source.x + 52 && startY < source.y + 28
+				: Date.now() - time > 500;
+			socket.send(JSON.stringify({
+				type: "keydown",
+				dir: drop ? "deleteItem" : "consumeItem",
+				pressed: true,
+				playerID: userId,
+				item: inventory[source.key].itemName
+			}));
+		}
+		return true;
+	}
+
+	window.addEventListener("mousemove", event => moveItemDrag(event, "mouse"));
+	window.addEventListener("mouseup", event => {
+		if (event.button === 0) finishItemDrag(event, "mouse");
+	});
+	window.addEventListener("blur", () => { drag = null; });
+	canvas.addEventListener("touchcancel", event => {
+		for (const touch of event.changedTouches) {
+			if (drag?.id === touch.identifier) drag = null;
+			activeTouches.delete(touch.identifier);
+			touchStartTimes.delete(touch.identifier);
+			touchStartPositions.delete(touch.identifier);
+		}
+	});
 
 	// Load minimap image
 	const minimapImage = new Image();
@@ -342,6 +389,11 @@ export function startGame({ userId, token }) {
 	let cleanupCounter = 0;
 	const CLEANUP_FREQUENCY = 60; //Clean up dead entities every 60 frames
 
+	function createPlayer(data) {
+		const equipment = { ...DEFAULT_EQUIPMENT, ...data.equipment };
+		return { ...data, equipment };
+	}
+
 	function ensurePlayerDefaults(player) {
 		if (!player.action) player.action = "idle";
 		if (!player.direction) player.direction = "down";
@@ -351,7 +403,12 @@ export function startGame({ userId, token }) {
 	}
 
 	function animateSwing(player, deltaTime) {
-		const frames = playerImages.attack[1];
+		if (player.frameTimer === 0) {
+			const local = player === players[playerId];
+			const moving = local ? keysHeld.up || keysHeld.down || keysHeld.left || keysHeld.right : player.isMoving;
+			player.swingAction = moving ? "walk_attack" : "attack";
+		}
+		const frames = playerImages[player.swingAction || "attack"][1];
 		const frameDuration = attackCooldown / frames;
 		player.frameTimer += deltaTime * 1000;
 		player.frameIndex = Math.min(frames - 1, Math.floor(player.frameTimer / frameDuration));
@@ -422,14 +479,23 @@ export function startGame({ userId, token }) {
 	}
 
 	socket.onmessage = (event) => {
-		const msg = JSON.parse(event.data);
+		const data = JSON.parse(event.data);
+		if (Array.isArray(data)) {
+			for (const msg of data) handleMessage(msg);
+		} else {
+			handleMessage(data);
+		}
+	};
+
+	function handleMessage(msg) {
 
 		if ("init" === msg.type) { //Initial game setup
 			playerId = msg.id;
 			attackCooldown = msg.attackCooldown ?? attackCooldown;
 			if (msg.serverTime !== undefined) serverTimeOffset = msg.serverTime - Date.now();
 			if (msg.player) {
-				players[msg.id] = msg.player;
+				players[msg.id] = createPlayer(msg.player);
+				updateInventory(msg.player.inventory ?? {});
 				const player = players[msg.id];
 				player.pixelX = Number(player.pixelX) || Number(player.mapX || 42) * TILE_SIZE;
 				player.pixelY = Number(player.pixelY) || Number(player.mapY || 46) * TILE_SIZE;
@@ -439,7 +505,8 @@ export function startGame({ userId, token }) {
 			}
 
 		} else if ("join" === msg.type) { //New player joined
-			players[msg.player.id] = msg.player;
+			players[msg.player.id] = createPlayer(msg.player);
+			nearbyCache.players.add(String(msg.player.id));
 			const player = players[msg.player.id];
 			if (!player.pixelX) player.pixelX = player.mapX * TILE_SIZE;
 			if (!player.pixelY) player.pixelY = player.mapY * TILE_SIZE;
@@ -467,9 +534,7 @@ export function startGame({ userId, token }) {
 			// Update player's messages array for overhead chat bubble
 			const player = players[msg.playerID];
 			if (player) {
-				if (!player.messages) {
-					player.messages = [];
-				}
+				player.messages = player.messages.filter(message => Date.now() - message.timestamp < 5000);
 				player.messages.push({
 					text: msg.message,
 					timestamp: msg.timestamp || Date.now()
@@ -515,6 +580,7 @@ export function startGame({ userId, token }) {
 				if (msg.maxHealth !== undefined) player.maxHealth = msg.maxHealth;
 				if (msg.mapX !== undefined) player.mapX = Number(msg.mapX);
 				if (msg.mapY !== undefined) player.mapY = Number(msg.mapY);
+				if (msg.action === "walk" || msg.action === "idle") player.isMoving = msg.action === "walk";
 				if (msg.pixelX !== undefined) player.pixelX = Number(msg.pixelX);
 				if (msg.pixelY !== undefined) player.pixelY = Number(msg.pixelY);
 				if (msg.targetX !== undefined) player.targetX = Number(msg.targetX);
@@ -526,6 +592,7 @@ export function startGame({ userId, token }) {
 				if (msg.damage !== undefined) player.damage = msg.damage;
 				if (msg.hit) player.lastHitTime = performance.now();
 				if (msg.knockbackFacing !== undefined) player.knockbackFacing = msg.knockbackFacing;
+				if (msg.equipment) Object.assign(player.equipment, msg.equipment);
 				if (msg.direction !== undefined) player.direction = msg.direction;
 				if (msg.action !== undefined) {
 					// If this is the current player and they're attacking,
@@ -590,14 +657,23 @@ export function startGame({ userId, token }) {
 								});
 							}
 						}
-						inventory = msg.inventory;
+						updateInventory(msg.inventory);
 					}
 				}
 
 				ensurePlayerDefaults(player);
 			}
 
-		} else if ("enemy" === msg.type) { //enemy update
+		} else if (msg.type === "enemyLeave") {
+			delete enemies[msg.id];
+			nearbyCache.enemies.delete(String(msg.id));
+		} else if ("enemy" === msg.type) {
+			if (msg.mapX === undefined) {
+				msg.mapX = Math.floor(msg.pixelX / TILE_SIZE);
+				msg.mapY = Math.floor(msg.pixelY / TILE_SIZE);
+				msg.targetX = msg.pixelX;
+				msg.targetY = msg.pixelY;
+			}
 			// Only process if nearby
 			if (playerId && players[playerId] && isNearby([players[playerId].mapX, players[playerId].mapY], [msg.mapX, msg.mapY])) {
 				let enemy = enemies[msg.id];
@@ -636,7 +712,7 @@ export function startGame({ userId, token }) {
 				}
 				if (msg.hit) enemies[msg.id].lastHitTime = performance.now();
 				recordDamage(enemies[msg.id], msg.damageDealt);
-				nearbyCache.enemies.add(msg.id);
+				nearbyCache.enemies.add(String(msg.id));
 			}
 
 		} else if ("drop" === msg.type) {
@@ -648,13 +724,13 @@ export function startGame({ userId, token }) {
 					pixelX: msg.pixelX,
 					pixelY: msg.pixelY
 				};
-				nearbyCache.drops.add(msg.id);
+				nearbyCache.drops.add(String(msg.id));
 			}
 
 		} else if ("dropDelete" === msg.type) {
 			// Remove drop from client when picked up
 			delete drops[msg.id];
-			nearbyCache.drops.delete(msg.id);
+			nearbyCache.drops.delete(String(msg.id));
 
 		} else if ("object" === msg.type) {
 			if (playerId && players[playerId] && isNearby([players[playerId].mapX, players[playerId].mapY], [msg.mapX, msg.mapY])) {
@@ -682,7 +758,7 @@ export function startGame({ userId, token }) {
 					if (msg.lastHitTime !== undefined) object.lastHitTime = Date.now();
 				}
 				recordDamage(objects[msg.id], msg.damageDealt);
-				nearbyCache.objects.add(msg.id);
+				nearbyCache.objects.add(String(msg.id));
 			}
 
 		} else if ("shop" === msg.type) {
@@ -710,9 +786,9 @@ export function startGame({ userId, token }) {
 
 		} else if ("leave" === msg.type) { //Player left
 			delete players[msg.id];
-			nearbyCache.players.delete(msg.id);
+			nearbyCache.players.delete(String(msg.id));
 		}
-	};
+	}
 
 	const keysHeld = {};
 	const controls = { //Keybindings
@@ -870,7 +946,7 @@ export function startGame({ userId, token }) {
 			}
 		} else {
 			// For non-attack keys, update action and direction
-			player.action = control.action;
+			if (player.action !== "attack") player.action = control.action;
 
 			if (control.direction !== "current") {
 				player.direction = control.direction;
@@ -896,7 +972,7 @@ export function startGame({ userId, token }) {
 			const player = players[playerId];
 
 			// Skip action updates for attack key - server handles it
-			if (key === "attack") {
+			if (key === "attack" || player.action === "attack") {
 				return;
 			}
 
@@ -939,8 +1015,6 @@ export function startGame({ userId, token }) {
 		lastFrameTime = currentTime;
 		const time = Math.min(1, deltaTime * INTERPOLATION_SPEED);
 
-		ctx.clearRect(0, 0, canvas.width, canvas.height);
-
 		//Update nearby cache
 		if (currentTime - nearbyCache.lastUpdate > 200) {
 			nearbyCache.enemies.clear();
@@ -961,7 +1035,7 @@ export function startGame({ userId, token }) {
 			}
 
 			for (const id in players) {
-				if (id !== playerId && isNearby([currentPlayer.mapX, currentPlayer.mapY], [players[id].mapX, players[id].mapY])) {
+				if (id !== String(playerId) && isNearby([currentPlayer.mapX, currentPlayer.mapY], [players[id].mapX, players[id].mapY])) {
 					nearbyCache.players.add(id);
 				}
 			}
@@ -992,7 +1066,7 @@ export function startGame({ userId, token }) {
 		for (const id in players) {
 			const player = players[id];
 
-			if (id === playerId) {
+			if (id === String(playerId)) {
 				player.renderPixelX = player.pixelX;
 				player.renderPixelY = player.pixelY;
 			} else {
@@ -1252,8 +1326,9 @@ export function startGame({ userId, token }) {
 		}
 
 		//Draw UI elements
+		if (!inInventory) drag = null;
 		if (inInventory) {
-			drawInventory(inventory, "Inventory");
+			drawInventory(inventory, "Inventory", slots, drag);
 		} else if (inSellInventory) {
 			drawInventory(inventory, "Sell Items");
 		} else if (inShopInventory) {
@@ -1386,7 +1461,7 @@ export function startGame({ userId, token }) {
 								player.attackEndTime = Date.now() + attackCooldown;
 							}
 						} else if (btn.key !== "interact") {
-							player.action = btn.action;
+							if (player.action !== "attack") player.action = btn.action;
 							if (btn.direction !== "current") {
 								player.direction = btn.direction;
 							}
@@ -1405,7 +1480,7 @@ export function startGame({ userId, token }) {
 							playerID: userId
 						}));
 
-						if (btn.key !== "attack" && btn.key !== "interact") {
+						if (btn.key !== "attack" && btn.key !== "interact" && player.action !== "attack") {
 							// Update player action based on remaining held keys
 							if (!keysHeld.up && !keysHeld.down && !keysHeld.left && !keysHeld.right) {
 								player.action = "idle";
@@ -1539,61 +1614,6 @@ export function startGame({ userId, token }) {
 				}
 			}
 
-			//Handle inventory item clicks (delete X or consume item) - Desktop only
-			if (!isMobile && mouseLeftClicked && inInventory && !inShopInventory && !inSellInventory) {
-				const deleteButtonSize = 28;
-				let clickedDeleteButton = false;
-
-				// First check if clicking on any delete button
-				for (const item in inventory) {
-					const currentItem = inventory[item];
-					if (currentItem.itemAmount > 0) {
-						const deleteButtonX = currentItem.xPosition + 80 - deleteButtonSize;
-						const deleteButtonY = currentItem.yPosition;
-
-						if (mouseLeftX >= deleteButtonX && mouseLeftX <= deleteButtonX + deleteButtonSize &&
-							mouseLeftY >= deleteButtonY && mouseLeftY <= deleteButtonY + deleteButtonSize) {
-							// Clicked on delete button - drop item
-							socket.send(JSON.stringify({
-								type: "keydown",
-								dir: "deleteItem",
-								pressed: true,
-								playerID: userId,
-								item: currentItem.itemName
-							}));
-							clickedDeleteButton = true;
-							mouseLeftClicked = false;
-							break;
-						}
-					}
-				}
-
-				// If didn't click delete button, check for item consumption
-				if (!clickedDeleteButton && mouseLeftClicked) {
-					for (const item in inventory) {
-						const currentItem = inventory[item];
-						// Check if clicking on the item body (excluding the delete button area)
-						const deleteButtonX = currentItem.xPosition + 80 - deleteButtonSize;
-
-						if (mouseLeftX >= currentItem.xPosition && mouseLeftX < deleteButtonX &&
-							mouseLeftY >= currentItem.yPosition && mouseLeftY <= currentItem.yPosition + 80) {
-							if (currentItem.itemAmount > 0) {
-								// Clicked on item body - consume item
-								socket.send(JSON.stringify({
-									type: "keydown",
-									dir: "consumeItem",
-									pressed: true,
-									playerID: userId,
-									item: currentItem.itemName
-								}));
-								mouseLeftClicked = false;
-								break;
-							}
-						}
-					}
-				}
-			}
-
 			//Handle shop/sell inventory clicks - Desktop only
 			if (!isMobile && mouseLeftClicked && inShopInventory) {
 				for (const item in shopInventory) {
@@ -1681,11 +1701,12 @@ export function startGame({ userId, token }) {
 		if (!isMobile && inInventory && !inShopInventory && !inSellInventory) {
 			const deleteButtonSize = 28;
 
-			for (const item in inventory) {
-				const currentItem = inventory[item];
-				if (currentItem.itemAmount > 0) {
-					const deleteButtonX = currentItem.xPosition + 80 - deleteButtonSize;
-					const deleteButtonY = currentItem.yPosition;
+			for (const slot of slots) {
+				if (drag?.active && drag.source === slot) continue;
+				const currentItem = inventory[slot.key];
+				if (currentItem?.itemAmount > 0) {
+					const deleteButtonX = slot.x + 80 - deleteButtonSize;
+					const deleteButtonY = slot.y;
 
 					// Draw red background
 					ctx.fillStyle = "rgba(220, 53, 69, 0.9)";
@@ -1712,6 +1733,7 @@ export function startGame({ userId, token }) {
 			}
 		}
 
+		if (inInventory && drag?.active) drawDraggedItem(inventory[drag.source.key], drag);
 		requestAnimationFrame(draw);
 	}
 

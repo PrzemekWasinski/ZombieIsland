@@ -245,13 +245,39 @@ export const objectImages = {
 }
 
 export const playerImages = {
-	"attack": ["../assets/player_sprite/lv1/attack.png", 8],
-	"death": ["../assets/player_sprite/lv1/death.png", 7],
-	"hurt": ["../assets/player_sprite/lv1/hurt.png", 5],
-	"idle": ["../assets/player_sprite/lv1/idle.png", 12],
-	"walk_attack": ["../assets/player_sprite/lv1/walk_attack.png", 6],
-	"walk": ["../assets/player_sprite/lv1/walk.png", 6]
+	"attack": ["../assets/player/base/attack.png", 8],
+	"idle": ["../assets/player/base/idle.png", 12],
+	"walk_attack": ["../assets/player/base/walk-attack.png", 6],
+	"walk": ["../assets/player/base/walk.png", 6]
 };
+
+export const DEFAULT_EQUIPMENT = {
+	hair: "../assets/player/hair/black-fringe-long.png",
+	top: "../assets/player/tops/black-tshirt.png",
+	trousers: "../assets/player/trousers/black-trousers.png",
+	boots: "../assets/player/shoes/black-shoes.png",
+	weapon: "../assets/player/swords/basic-sword/attack.png"
+};
+
+const equipmentImages = new Map();
+
+export function getEquipmentImage(path) {
+	if (!equipmentImages.has(path)) {
+		const image = new Image();
+		image.src = path;
+		equipmentImages.set(path, image);
+	}
+	return equipmentImages.get(path);
+}
+
+export function getWeaponImage(path, action) {
+	if (action === "attack") return getEquipmentImage(path);
+	if (action === "walk_attack") {
+		const folder = path.slice(0, path.lastIndexOf("/") + 1);
+		return getEquipmentImage(folder + "walk-attack.png");
+	}
+	return null;
+}
 
 export const boatSprite = {
 	path: "../assets/player_sprite/boat/boat-sprite.png",
@@ -296,6 +322,10 @@ export const itemImages = {
 export const tileImages = {};
 
 export function loadImages(callback) {
+	if (DEFAULT_EQUIPMENT.weapon) {
+		getWeaponImage(DEFAULT_EQUIPMENT.weapon, "attack");
+		getWeaponImage(DEFAULT_EQUIPMENT.weapon, "walk_attack");
+	}
 	let totalImages = Object.keys(tileSources).length + Object.keys(sprites).length + 1; // +1 for boat sprite
 	let imagesLoaded = 0;
 

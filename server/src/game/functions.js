@@ -1,6 +1,6 @@
 import { shops } from "../config/shop.js";
 import { config } from "../config/config.js";
-import { players, getNextDropID, getNextEnemyID } from "./state.js";
+import { objectsByTile, players, getNextDropID, getNextEnemyID } from "./state.js";
 import { getItemValue } from "../config/items.js";
 
 const size = config.TILE_SIZE;
@@ -53,15 +53,6 @@ function boatCellBlocked(map, x, y) {
         case 10: return bottom || left;
         case 11: return top || left;
     }
-}
-
-export function getOccupiedTiles(objects, map) {
-    const occupied = new Set();
-    for (const id in objects) {
-        const object = objects[id];
-        occupied.add(object.mapY * map[0].length + object.mapX);
-    }
-    return occupied;
 }
 
 export function getInteraction(player, map, occupied) {
@@ -428,27 +419,48 @@ export function spawnEnemy(enemies, PASSABLE_TILES, MAP, enemyID, TILE_SIZE, bio
 	return enemyID;
 }
 
-// When player connects or changes significant area, send all nearby objects
-export function sendNearbyObjects(player, objects, wss) {
-    for (const objectID in objects) {
-        const object = objects[objectID];
-
-        if (isNearby([player.mapX, player.mapY], [object.mapX, object.mapY])) {
-            if (player.ws && player.ws.readyState === 1) {
-                player.ws.send(JSON.stringify({
-                    type: "object",
-                    id: object.id,
-                    mapX: object.mapX,
-                    mapY: object.mapY,
-                    pixelX: object.pixelX,
-                    pixelY: object.pixelY,
-                    health: object.health,
-                    maxHealth: object.maxHealth,
-                    name: object.name,
-                }));
-            }
+export function getAttackObject(player, map) {
+    const reach = size * 1.2;
+    const width = map[0].length;
+    let target = null;
+    for (let y = player.mapY - 1; y <= player.mapY + 1; y++) {
+        for (let x = player.mapX - 1; x <= player.mapX + 1; x++) {
+            const object = objectsByTile.get(y * width + x);
+            if (!object || object.health <= 0) continue;
+            if (Math.abs(player.pixelX - object.pixelX) >= reach) continue;
+            if (Math.abs(player.pixelY - object.pixelY) >= reach) continue;
+            if (!target || object.id < target.id) target = object;
         }
     }
+    return target;
+}
+
+export function getNearbyObjects(player, map, previousX, previousY) {
+    const updates = [];
+    const radiusX = Math.ceil(config.VISIBLE_TILES_X / 2) + 2;
+    const radiusY = Math.ceil(config.VISIBLE_TILES_Y / 2) + 2;
+    const width = map[0].length;
+    for (let y = player.mapY - radiusY; y <= player.mapY + radiusY; y++) {
+        if (y < 0 || y >= map.length) continue;
+        for (let x = player.mapX - radiusX; x <= player.mapX + radiusX; x++) {
+            if (x < 0 || x >= width) continue;
+            if (Math.abs(x - previousX) <= radiusX && Math.abs(y - previousY) <= radiusY) continue;
+            const object = objectsByTile.get(y * width + x);
+            if (!object) continue;
+            updates.push({
+                type: "object",
+                id: object.id,
+                mapX: x,
+                mapY: y,
+                pixelX: object.pixelX,
+                pixelY: object.pixelY,
+                health: object.health,
+                maxHealth: object.maxHealth,
+                name: object.name
+            });
+        }
+    }
+    return updates;
 }
 
 // When player connects or changes significant area, send all nearby drops
@@ -511,10 +523,8 @@ export function spawnObject(objects, PASSABLE_TILES, MAP, objectID, TILE_SIZE, b
 		}
 	}
 
-	for (const id in objects) {
-		const object = objects[id];
-		if (object.mapX === x && object.mapY === y) return null;
-	}
+	const tileKey = y * MAP[0].length + x;
+	if (objectsByTile.has(tileKey)) return null;
 
 	objects[objectID] = {
 		id: objectID,
@@ -528,6 +538,7 @@ export function spawnObject(objects, PASSABLE_TILES, MAP, objectID, TILE_SIZE, b
 		name: objectStats.name,
 	};
 
+	objectsByTile.set(tileKey, objects[objectID]);
 	return objectID;
 }
 

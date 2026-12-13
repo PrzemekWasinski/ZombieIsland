@@ -7,6 +7,8 @@ export let enemyNextID = 1; // Next enemy ID
 export let drops = {};
 export let dropNextID = 1;
 
+export const destroyedObjects = new Set();
+export const objectsByTile = new Map();
 export let objects = {};
 export let objectNextID = 1;
 

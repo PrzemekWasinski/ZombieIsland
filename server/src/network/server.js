@@ -1,8 +1,8 @@
 import { WebSocketServer } from "ws";
 import http from "http";
 import { createClient } from "@supabase/supabase-js";
-import { inCombatRange, startKnockback, getInteraction, getOccupiedTiles, placeBoat, changeBoatState, broadcast, updateStats, getMap, deleteItem, broadcastToNearby, sendNearbyObjects, sendNearbyDrops, saveProgress, spawnDrop, saveItem } from "../game/functions.js";
-import { players, enemies, getNextId, objects, drops, getNextDropID } from "../game/state.js";
+import { inCombatRange, startKnockback, getInteraction, placeBoat, changeBoatState, broadcast, updateStats, getMap, deleteItem, broadcastToNearby, getAttackObject, getNearbyObjects, sendNearbyDrops, saveProgress, spawnDrop, saveItem } from "../game/functions.js";
+import { players, enemies, getNextId, objectsByTile, destroyedObjects, drops, getNextDropID } from "../game/state.js";
 import { startGame } from "../game/game.js";
 import { shops } from "../config/shop.js";
 import { isConsumable, getHealthRestore, getItemValue } from "../config/items.js";
@@ -15,6 +15,20 @@ const getSerializablePlayer = (player) => {
 	const { ws, ...serializablePlayer } = player;
 	return serializablePlayer;
 };
+
+function sendInventoryUpdate(player) {
+	if (player.ws.readyState !== 1) return;
+	player.ws.send(JSON.stringify({
+		type: "update",
+		id: player.id,
+		gold: player.gold,
+		health: player.health,
+		maxHealth: player.maxHealth,
+		inventory: player.inventory,
+		speed: player.speed,
+		damage: player.damage
+	}));
+}
 
 export async function startWebSocket(config, url, apiKey) {
 	const worldStartedAt = Date.now();
@@ -145,9 +159,7 @@ export async function startWebSocket(config, url, apiKey) {
 					const serializableNewPlayer = getSerializablePlayer(players[id]);
 
 					console.log(`${characterData.username} connected and authenticated.`);
-					await updateStats("active_players", Object.keys(players).length, supabase);
-
-					//Send only essential data
+					//Send the initial state before the first game tick
 					ws.send(JSON.stringify({
 						type: "init",
 						serverTime: Date.now() - worldStartedAt,
@@ -156,24 +168,9 @@ export async function startWebSocket(config, url, apiKey) {
 						player: serializableNewPlayer //Send only this player's data
 					}));
 
-					sendNearbyObjects(players[id], objects, wss)
-					sendNearbyDrops(players[id], drops, wss)
-
-					//Send existing players to new player
-					for (const existingId in players) {
-						if (existingId !== id.toString()) {
-							ws.send(JSON.stringify({
-								type: "join",
-								player: getSerializablePlayer(players[existingId])
-							}));
-						}
-					}
-
-					//Broadcast new player to existing players only
-					broadcast({
-						type: "join",
-						player: serializableNewPlayer
-					}, wss, ws); //Exclude the new player from broadcast
+					ws.send(JSON.stringify(getNearbyObjects(players[id], MAP)));
+					sendNearbyDrops(players[id], drops, wss);
+					await updateStats("active_players", Object.keys(players).length, supabase);
 
 					// Broadcast join message to all players as a system message
 					broadcast({
@@ -277,83 +274,78 @@ export async function startWebSocket(config, url, apiKey) {
 
 						//Attack objects if no enemy was hit
 						if (!attackHit) {
-							for (const objectID in objects) {
-								const object = objects[objectID];
-								const dx = Math.abs(player.pixelX - object.pixelX);
-								const dy = Math.abs(player.pixelY - object.pixelY);
+							const object = getAttackObject(player, MAP);
+							if (object) {
+								const oldHealth = object.health;
+								const objectDamage = 3;
+								object.health = Math.max(0, object.health - objectDamage);
+								if (object.health === 0) destroyedObjects.add(object.id);
 
-								if (dx < TILE_SIZE * 1.2 && dy < TILE_SIZE * 1.2) {
-									const oldHealth = object.health;
-									const objectDamage = 3;
-									object.health = Math.max(0, object.health - objectDamage);
+								//Only broadcast if health actually changed
+								if (object.health !== oldHealth) {
+									object.lastHitTime = Date.now(); // Track when object was hit for flash effect
 
-									//Only broadcast if health actually changed
-									if (object.health !== oldHealth) {
-										object.lastHitTime = Date.now(); // Track when object was hit for flash effect
+									// Check for random drops when hitting object (not destroyed)
+									if (object.health > 0 && OBJECT_SPAWNS[object.location]) {
+										const possibleDrops = OBJECT_SPAWNS[object.location].objectStats.possibleDrops;
 
-										// Check for random drops when hitting object (not destroyed)
-										if (object.health > 0 && OBJECT_SPAWNS[object.location]) {
-											const possibleDrops = OBJECT_SPAWNS[object.location].objectStats.possibleDrops;
+										// Check each possible drop
+										for (let i = 0; i < possibleDrops.length; i++) {
+											const dropData = possibleDrops[i];
+											const rand = Math.floor(Math.random() * 100) + 1; // 1-100
 
-											// Check each possible drop
-											for (let i = 0; i < possibleDrops.length; i++) {
-												const dropData = possibleDrops[i];
-												const rand = Math.floor(Math.random() * 100) + 1; // 1-100
+											// If random number is less than chance, spawn the drop
+											if (rand < dropData.chance) {
+												// Choose random adjacent tile (up, down, left, right)
+												const directions = [
+													{ x: 0, y: -1 },  // Up
+													{ x: 0, y: 1 },   // Down
+													{ x: -1, y: 0 },  // Left
+													{ x: 1, y: 0 }    // Right
+												];
+												const randomDir = directions[Math.floor(Math.random() * directions.length)];
 
-												// If random number is less than chance, spawn the drop
-												if (rand < dropData.chance) {
-													// Choose random adjacent tile (up, down, left, right)
-													const directions = [
-														{ x: 0, y: -1 },  // Up
-														{ x: 0, y: 1 },   // Down
-														{ x: -1, y: 0 },  // Left
-														{ x: 1, y: 0 }    // Right
-													];
-													const randomDir = directions[Math.floor(Math.random() * directions.length)];
+												// Spawn drop on adjacent tile
+												const dropID = getNextDropID();
+												spawnDrop(dropData, object.pixelX, object.pixelY, dropID, drops, TILE_SIZE, randomDir.x, randomDir.y);
 
-													// Spawn drop on adjacent tile
-													const dropID = getNextDropID();
-													spawnDrop(dropData, object.pixelX, object.pixelY, dropID, drops, TILE_SIZE, randomDir.x, randomDir.y);
-
-													// Broadcast new drop to nearby players
-													const drop = drops[dropID];
-													if (drop) {
-														broadcastToNearby(drop, {
-															type: "drop",
-															id: drop.id,
-															name: drop.name,
-															mapX: drop.mapX,
-															mapY: drop.mapY,
-															pixelX: drop.pixelX,
-															pixelY: drop.pixelY
-														}, wss, players);
-													}
+												// Broadcast new drop to nearby players
+												const drop = drops[dropID];
+												if (drop) {
+													broadcastToNearby(drop, {
+														type: "drop",
+														id: drop.id,
+														name: drop.name,
+														mapX: drop.mapX,
+														mapY: drop.mapY,
+														pixelX: drop.pixelX,
+														pixelY: drop.pixelY
+													}, wss, players);
 												}
 											}
 										}
-
-										broadcastToNearby(object, {
-											type: "object",
-											id: object.id,
-											mapX: object.mapX,
-											mapY: object.mapY,
-											pixelX: object.pixelX,
-											pixelY: object.pixelY,
-											health: object.health,
-											maxHealth: object.maxHealth,
-											name: object.name,
-											level: object.level,
-											damageDealt: objectDamage,
-											lastHitTime: object.lastHitTime
-										}, wss, players);
 									}
-									break;
+
+									broadcastToNearby(object, {
+										type: "object",
+										id: object.id,
+										mapX: object.mapX,
+										mapY: object.mapY,
+										pixelX: object.pixelX,
+										pixelY: object.pixelY,
+										health: object.health,
+										maxHealth: object.maxHealth,
+										name: object.name,
+										level: object.level,
+										damageDealt: objectDamage,
+										lastHitTime: object.lastHitTime
+									}, wss, players);
 								}
 							}
 						}
 					} 
 					else if (data.dir === "interact" && data.pressed && !player.knockback) {
-						const interaction = getInteraction(player, MAP, getOccupiedTiles(objects, MAP));
+						const interaction = getInteraction(player, MAP, objectsByTile);
 						if (!interaction) return;
 
 						const shop = interaction.shop;
@@ -385,23 +377,6 @@ export async function startWebSocket(config, url, apiKey) {
 								timestamp: Date.now()
 							}, wss);
 
-							// Also broadcast player update so overhead chat bubble appears for nearby players
-							broadcast({
-								type: "update",
-								id: targetPlayer.id,
-								mapX: targetPlayer.mapX,
-								mapY: targetPlayer.mapY,
-								pixelX: targetPlayer.pixelX,
-								pixelY: targetPlayer.pixelY,
-								targetX: targetPlayer.targetX,
-								targetY: targetPlayer.targetY,
-								health: targetPlayer.health,
-								maxHealth: targetPlayer.maxHealth,
-								username: targetPlayer.username,
-								level: targetPlayer.level,
-								gold: targetPlayer.gold,
-								messages: targetPlayer.messages
-							}, wss);
 						}
 					} else if (data.dir === "deleteItem") {
 						const targetPlayer = players[playerId];
@@ -524,6 +499,7 @@ export async function startWebSocket(config, url, apiKey) {
 								if (data.item === "Health Upgrade") {
 									player.maxHealth += 10;
 									player.health = player.maxHealth;
+									player.healthChanged = true;
 									player.level += 1;
 								} else if (data.item === "Speed Upgrade") {
 									player.speed += 1;
@@ -555,25 +531,7 @@ export async function startWebSocket(config, url, apiKey) {
 
 							saveProgress(player, supabase);
 
-							broadcast({
-								type: "update",
-								id: player.id,
-								mapX: player.mapX,
-								mapY: player.mapY,
-								pixelX: player.pixelX,
-								pixelY: player.pixelY,
-								targetX: player.targetX,
-								targetY: player.targetY,
-								health: player.health,
-								maxHealth: player.maxHealth,
-								username: player.username,
-								level: player.level,
-								gold: player.gold,
-								inBoat: player.inBoat,
-								inventory: player.inventory,
-								speed: player.speed,
-								damage: player.damage
-							}, wss);
+							sendInventoryUpdate(player);
 						}
 					} else if (data.dir === "sellItem") {
 						const sellingCoords = (
@@ -610,23 +568,7 @@ export async function startWebSocket(config, url, apiKey) {
 								// Save player progress (gold)
 								saveProgress(player, supabase);
 
-								broadcast({
-									type: "update",
-									id: player.id,
-									mapX: player.mapX,
-									mapY: player.mapY,
-									pixelX: player.pixelX,
-									pixelY: player.pixelY,
-									targetX: player.targetX,
-									targetY: player.targetY,
-									health: player.health,
-									maxHealth: player.maxHealth,
-									username: player.username,
-									level: player.level,
-									gold: player.gold,
-									inBoat: player.inBoat,
-									inventory: player.inventory
-								}, wss);
+								sendInventoryUpdate(player);
 							}
 						}
 					} else if (data.dir === "consumeItem") {
@@ -669,24 +611,7 @@ export async function startWebSocket(config, url, apiKey) {
 								// Save player progress (health and stats)
 								saveProgress(targetPlayer, supabase);
 
-								// Broadcast update to all clients
-								broadcast({
-									type: "update",
-									id: targetPlayer.id,
-									mapX: targetPlayer.mapX,
-									mapY: targetPlayer.mapY,
-									pixelX: targetPlayer.pixelX,
-									pixelY: targetPlayer.pixelY,
-									targetX: targetPlayer.targetX,
-									targetY: targetPlayer.targetY,
-									health: targetPlayer.health,
-									maxHealth: targetPlayer.maxHealth,
-									username: targetPlayer.username,
-									level: targetPlayer.level,
-									gold: targetPlayer.gold,
-									inBoat: targetPlayer.inBoat,
-									inventory: targetPlayer.inventory
-								}, wss);
+								sendInventoryUpdate(targetPlayer);
 							}
 						}
 					}

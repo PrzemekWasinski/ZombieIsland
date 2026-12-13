@@ -1,4 +1,4 @@
-import { tileImages, objectImages, playerImages, itemImages, boatSprite } from "./images.js";
+import { tileImages, objectImages, playerImages, getEquipmentImage, getWeaponImage, itemImages, boatSprite } from "./images.js";
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -147,8 +147,14 @@ export function drawMap(currentPlayer, waterSprite, waterFrameIndex, waterFrameS
         [FRUIT_TREE]: "Fruit Tree"
     };
 
-    for (let y = 0; y < map.length; y++) {
-        for (let x = 0; x < map[y].length; x++) {
+    //Only draw tiles inside the zoomed camera
+    const camera = ctx.getTransform();
+    const firstX = Math.max(0, Math.floor((-camera.e / camera.a - left) / tileSize));
+    const firstY = Math.max(0, Math.floor((-camera.f / camera.d - top) / tileSize));
+    const lastX = Math.ceil(((canvas.width - camera.e) / camera.a - left) / tileSize);
+    const lastY = Math.ceil(((canvas.height - camera.f) / camera.d - top) / tileSize);
+    for (let y = firstY; y < Math.min(lastY, map.length); y++) {
+        for (let x = firstX; x < Math.min(lastX, map[y].length); x++) {
             const tileValue = map[y][x];
 
             const screenX = left + x * tileSize;
@@ -277,10 +283,194 @@ export function drawPlayerNames() {
     playerNames.length = 0;
 }
 
+//Head movement by frame facing down left right and up
+const headOffsets = {
+    walk: [
+        [[0,1], [0,-1], [0,0], [1,1], [1,-1], [1,0]],
+        [[0,0], [0,-2], [0,-1], [0,0], [0,-1], [0,-2]],
+        [[0,0], [0,-2], [0,-1], [0,0], [0,-1], [0,-2]],
+        [[0,0], [0,-2], [0,-1], [1,0], [1,-2], [1,-1]]
+    ],
+    attack: [
+        [[0,0], [0,0], [0,-1], [1,2], [5,1], [5,0], [3,1], [2,1]],
+        [[1,0], [0,-1], [2,-2], [-2,1], [-5,0], [-3,-1], [-3,0], [-2,0]],
+        [[0,0], [0,-1], [-2,-2], [2,1], [5,0], [3,-1], [3,0], [2,0]],
+        [[0,0], [0,0], [0,-1], [0,2], [-5,1], [-5,0], [-3,1], [-2,1]]
+    ],
+    walk_attack: [
+        [[0,1], [1,2], [5,1], [5,0], [3,1], [2,1]],
+        [[2,-2], [-2,1], [-5,0], [-3,-1], [-3,0], [0,0]],
+        [[-2,-2], [2,1], [5,0], [3,-1], [3,0], [0,0]],
+        [[-1,1], [0,2], [-4,2], [-3,0], [-1,-1], [1,0]]
+    ]
+};
+
+//Each pose gives the horizontal and vertical shifts for the torso and both feet
+function pose(topX, topY, leftX, leftY, rightX, rightY) {
+    return { topX, topY, leftX, leftY, rightX, rightY };
+}
+
+const standing = pose(0, 0, 0, 0, 0, 0);
+const walking = [
+    [
+        pose(0,1, 1,0, -2,-1), pose(0,-1, 1,0, -2,-1), pose(0,0, 1,0, -1,0),
+        pose(1,1, 3,-1, 0,0), pose(1,-1, 3,-1, 0,0), pose(1,0, 2,0, 0,0)
+    ],
+    [
+        pose(1,0, -1,-1, 1,-1), pose(1,-1, 1,-1, 0,-2), pose(0,-1, 1,-1, -1,-2),
+        pose(0,0, -1,-1, 0,-1), pose(0,-1, 0,-1, 0,-1), pose(1,-1, 2,-1, -1,-2)
+    ],
+    [
+        pose(-1,0, -1,-1, 1,-1), pose(-1,-1, 0,-2, -1,-1), pose(0,-1, 1,-2, -1,-1),
+        pose(0,0, 0,-1, 1,-1), pose(0,-1, 0,-1, 0,-1), pose(-1,-1, 1,-2, -2,-1)
+    ],
+    [
+        pose(0,0, 2,-1, -1,0), pose(0,-1, 2,-1, -1,0), pose(0,0, 1,0, 0,-1),
+        pose(1,0, 2,0, -1,-1), pose(1,-1, 2,0, -1,-1), pose(1,0, 1,-1, 0,0)
+    ]
+];
+
+const attacking = [
+    [
+        standing, standing, pose(0,-1, 0,0, 0,0), pose(1,2, 0,0, 1,0),
+        pose(3,1, 0,0, 1,0), pose(3,0, 0,0, 1,0), pose(2,1, 0,0, 0,0), pose(1,1, 0,0, 0,0)
+    ],
+    [
+        standing, pose(0,-1, 0,0, 0,0), pose(1,-1, 0,0, 2,0), pose(-1,1, 0,0, 2,0),
+        pose(-3,0, -1,0, 0,0), pose(-2,-1, -1,0, 0,0), pose(-2,0, -1,0, 0,0), pose(-1,0, 0,0, 0,0)
+    ],
+    [
+        standing, pose(0,-1, 0,0, 0,0), pose(-1,-1, -2,0, 0,0), pose(1,1, -2,0, 0,0),
+        pose(3,0, 0,0, 1,0), pose(2,-1, 0,0, 1,0), pose(2,0, 0,0, 1,0), pose(1,0, 0,0, 0,0)
+    ],
+    [
+        standing, standing, pose(0,-1, 0,0, 0,0), pose(-1,1, -1,0, 0,0),
+        pose(-3,1, -1,0, 0,0), pose(-3,0, -1,0, 0,0), pose(-2,1, 0,0, 0,0), pose(-1,1, 0,0, 0,0)
+    ]
+];
+
+function clothingPose(action, row, frame) {
+    if (action === "walk") return walking[row][frame] ?? standing;
+    if (action === "attack") return attacking[row][frame] ?? standing;
+    if (action === "walk_attack") {
+        const stride = walking[row][frame] ?? standing;
+        const swing = attacking[row][frame + 2] ?? standing;
+        return pose(swing.topX, swing.topY, stride.leftX, stride.leftY, stride.rightX, stride.rightY);
+    }
+    return standing;
+}
+
+const clothingSheets = new WeakMap();
+
+function getClothingSheet(image, slot, action) {
+    if (image.naturalWidth !== tileSize) return image;
+    if (!clothingSheets.has(image)) clothingSheets.set(image, new Map());
+    const sheets = clothingSheets.get(image);
+    const key = slot + action;
+    if (sheets.has(key)) return sheets.get(key);
+
+    const sheet = document.createElement("canvas");
+    const frames = playerImages[action][1];
+    sheet.width = tileSize * frames;
+    sheet.height = tileSize * 4;
+    const layer = sheet.getContext("2d");
+
+    for (let row = 0; row < 4; row++) {
+        const y = row * tileSize;
+        for (let frame = 0; frame < frames; frame++) {
+            const x = frame * tileSize;
+            const offsets = clothingPose(action, row, frame);
+            if (slot === "top") {
+                layer.drawImage(image, 0, y, tileSize, tileSize, x + offsets.topX, y + offsets.topY, tileSize, tileSize);
+                continue;
+            }
+
+            //Keep the waistband together while the legs move separately
+            const split = row === 1 ? 31 : row === 2 ? 33 : 32;
+            if (slot === "trousers") {
+                const waistX = Math.round((offsets.leftX + offsets.rightX) / 2);
+                layer.drawImage(image, 0, y, tileSize, 40, x + waistX, y, tileSize, 40);
+            }
+            const leftY = y + 40 + offsets.leftY;
+            const rightY = y + 40 + offsets.rightY;
+            layer.drawImage(image, 0, y + 40, split, 24, x + offsets.leftX, leftY, split, 24);
+            layer.drawImage(image, split, y + 40, tileSize - split, 24, x + split + offsets.rightX, rightY, tileSize - split, 24);
+        }
+    }
+    sheets.set(key, sheet);
+    return sheet;
+}
+
+let headSheet;
+
+function getHeadSheet() {
+    if (headSheet) return headSheet;
+    const idle = playerImages.idle[0];
+    if (!idle.complete || !idle.naturalWidth) return null;
+
+    //Copy the head from the first idle frame in each direction
+    headSheet = document.createElement("canvas");
+    headSheet.width = tileSize;
+    headSheet.height = tileSize * 4;
+    const layer = headSheet.getContext("2d");
+    for (let row = 0; row < 4; row++) {
+        const y = row * tileSize + 22;
+        layer.drawImage(idle, 24, y, 16, 12, 24, y, 16, 12);
+    }
+    return headSheet;
+}
+
+const equipmentLayers = ["trousers", "boots", "top", "head", "hair", "weapon"];
+const northEquipmentLayers = ["trousers", "boots", "top", "weapon", "head", "hair"];
+
+function drawEquipment(player, sourceX, sourceY, screenX, screenY) {
+    const row = sourceY / tileSize;
+    const offset = headOffsets[player.action]?.[row]?.[player.frameIndex];
+    const headX = screenX + (offset?.[0] ?? 0);
+    const headY = screenY + (offset?.[1] ?? 0);
+
+    const layers = row === 3 ? northEquipmentLayers : equipmentLayers;
+    for (const slot of layers) {
+        if (slot === "head") {
+            if (player.action === "attack" || player.action === "walk_attack") {
+                const head = getHeadSheet();
+                if (head) drawCombatSprite(player, head, 0, sourceY, tileSize, headX, headY);
+            }
+            continue;
+        }
+        const path = player.equipment?.[slot];
+        if (!path) continue;
+        if (slot === "weapon") {
+            const weapon = getWeaponImage(path, player.action);
+            if (weapon?.complete && weapon.naturalWidth) {
+                drawCombatSprite(player, weapon, sourceX, sourceY, tileSize, screenX, screenY);
+            }
+            continue;
+        }
+        const image = getEquipmentImage(path);
+        if (!image.complete || !image.naturalWidth) continue;
+
+        let sheet = image;
+        let x = screenX;
+        let y = screenY;
+        if (slot === "top" || slot === "trousers" || slot === "boots") {
+            sheet = getClothingSheet(image, slot, player.action);
+        } else if (slot === "hair" && image.naturalWidth === tileSize) {
+            x = headX;
+            y = headY;
+        }
+        const frameX = sheet.width >= sourceX + tileSize ? sourceX : 0;
+        drawCombatSprite(player, sheet, frameX, sourceY, tileSize, x, y);
+    }
+}
+
 export function drawPlayer(player, isCurrentPlayer, currentPlayer, sprite) { //Draw player
     if (player.knockbackFacing) {
         player = { ...player, action: "idle", direction: player.knockbackFacing, frameIndex: 0 };
         sprite = playerImages.idle;
+    } else if (player.action === "attack" && player.swingAction === "walk_attack") {
+        player = { ...player, action: "walk_attack" };
+        sprite = playerImages.walk_attack;
     }
     let screenX, screenY;
     if (isCurrentPlayer) { //You
@@ -344,7 +534,7 @@ export function drawPlayer(player, isCurrentPlayer, currentPlayer, sprite) { //D
 
         const frameWidth = spriteSize;
         const frameHeight = spriteSize;
-        let sourceX = player.frameIndex * frameWidth;
+        const sourceX = player.frameIndex * frameWidth;
         let sourceY;
 
         if (player.direction == "down" || player.direction == "down-left" || player.direction == "down-right") {
@@ -357,10 +547,6 @@ export function drawPlayer(player, isCurrentPlayer, currentPlayer, sprite) { //D
             sourceY = 3
         }
 
-        if (player.action === "idle" && player.direction === "up") {
-            sourceX = 1;
-        }
-
         sourceY *= frameHeight;
         //Check if image is loaded
         if (!spritePath.complete || spritePath.naturalHeight === 0) {
@@ -370,6 +556,7 @@ export function drawPlayer(player, isCurrentPlayer, currentPlayer, sprite) { //D
 
         try {
             drawCombatSprite(player, spritePath, sourceX, sourceY, spriteSize, screenX, screenY);
+            drawEquipment(player, sourceX, sourceY, screenX, screenY);
         } catch (error) {
             console.error('DrawImage failed:', error);
         }
@@ -544,8 +731,43 @@ export function isNearby(coord1, coord2) {
 	return dx + dy <= 50;
 }
 
-export function drawInventory(inventory, title = "Inventory") {
-    // Inventory panel settings
+const equipmentSlots = [
+    { label: "Weapon", icon: "M3 17h4v-2H5v-2H3v-2h4l9-9h4v4l-9 9v4H9v-2H7v2H5v2H2v-3h1z" },
+    { label: "Tool", icon: "M2 6h3V4h5V2h3v2h4v3h3v4h2v5h-2v-3h-2v-2h-3L5 21H2v-3L12 8V6H7v1H2z" },
+    { label: "Chestplate", icon: "M7 3h3v3h4V3h3v2h4v6h-4v9H7v-9H3V5h4z" },
+    { label: "Leggings", icon: "M5 3h14v18h-5V11h-4v10H5z" },
+    { label: "Boots", icon: "M3 4h7v16H1v-5h2z M14 4h7v11h2v5h-9z" }
+];
+
+function drawEquipmentSlots(x, y) {
+    ctx.save();
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    setGameFont(17);
+    for (let i = 0; i < equipmentSlots.length; i++) {
+        const slot = equipmentSlots[i];
+        const top = y + i * 98;
+        ctx.fillStyle = "#29251e";
+        ctx.fillRect(x, top, 80, 80);
+        ctx.strokeStyle = "#ba9855";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, top, 80, 80);
+        if (!slot.shape) slot.shape = new Path2D(slot.icon);
+        ctx.save();
+        ctx.translate(x + 16, top + 16);
+        ctx.scale(2, 2);
+        ctx.fillStyle = "#89754e";
+        ctx.fill(slot.shape);
+        ctx.restore();
+        ctx.fillStyle = "#ffe4a4";
+        drawGameText(slot.label, x + 92, top + 40);
+    }
+    ctx.restore();
+}
+
+export function drawInventory(inventory, title = "Inventory", slots, drag) {
+    ctx.save();
+    ctx.textBaseline = "alphabetic";
     const panelWidth = 960;
     const panelHeight = 600;
     const panelX = (canvas.width - panelWidth) / 2;
@@ -571,67 +793,84 @@ export function drawInventory(inventory, title = "Inventory") {
     ctx.textAlign = "center";
     drawGameText(title, panelX + panelWidth / 2, panelY + 35);
 
-    // Item grid settings - calculate to fit evenly
+    const showEquipment = title === "Inventory";
+    const items = Object.values(inventory).filter(item => item.itemAmount > 0);
     const itemSize = 80;
-    const itemsPerRow = 8;
-    const gridPadding = 40; // Padding on left and right
-    const totalGridWidth = panelWidth - (gridPadding * 2);
-    const itemSpacing = (totalGridWidth - (itemsPerRow * itemSize)) / (itemsPerRow - 1);
-    const startX = panelX + gridPadding;
-    const startY = panelY + 80;
-    const rowSpacing = 30; // Space for item name below
+    const columns = 8;
+    const rows = 4;
+    const startX = panelX + (showEquipment ? 224 : 40);
+    const startY = panelY + (showEquipment ? 104 : 80);
+    const rightPadding = showEquipment ? 24 : 40;
+    const stepX = (panelX + panelWidth - rightPadding - itemSize - startX) / (columns - 1);
+    const stepY = showEquipment ? 124 : 134;
 
-    let row = 0;
-    let col = 0;
-
-    for (const item in inventory) {
-        const currentItem = inventory[item];
-        if (currentItem.itemAmount > 0) {
-            const x = startX + col * (itemSize + itemSpacing);
-            const y = startY + row * (itemSize + itemSpacing + rowSpacing);
-
-            // Draw item slot background
-            ctx.fillStyle = "rgba(50, 50, 50, 0.6)";
-            ctx.fillRect(x, y, itemSize, itemSize);
-
-            // Draw item slot border
-            ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
-            ctx.lineWidth = 2;
-            ctx.strokeRect(x, y, itemSize, itemSize);
-
-            // Draw item image
-            const img = itemImages[currentItem.itemName];
-            try {
-                ctx.drawImage(img, x + 8, y + 8, itemSize - 16, itemSize - 16);
-            } catch (error) {
-            }
-
-            // Draw item quantity in bottom-right corner
-            ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
-            ctx.fillRect(x + itemSize - 28, y + itemSize - 22, 26, 20);
-
-            ctx.fillStyle = "white";
-            setGameFont(14);
-            ctx.textAlign = "right";
-            drawGameText(currentItem.itemAmount, x + itemSize - 4, y + itemSize - 6);
-
-            // Draw item name below slot
-            ctx.fillStyle = "white";
-            setGameFont(14);
-            ctx.textAlign = "center";
-            drawGameText(currentItem.itemName, x + itemSize / 2, y + itemSize + 18, itemSize + itemSpacing - 6);
-
-            // Store position for click detection
-            currentItem.xPosition = x;
-            currentItem.yPosition = y;
-
-            col++;
-            if (col >= itemsPerRow) {
-                col = 0;
-                row++;
-            }
-        }
+    if (showEquipment) {
+        ctx.fillStyle = "#171a21";
+        ctx.fillRect(panelX + 1, panelY + 51, panelWidth - 2, panelHeight - 52);
+        ctx.fillStyle = "#3f4550";
+        ctx.fillRect(panelX + 202, panelY + 70, 2, 508);
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#ffd76b";
+        setGameFont(17);
+        drawGameText("Equipment", panelX + 18, panelY + 86);
+        drawGameText("Items", startX, panelY + 86);
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#d6dde8";
+        drawGameText(items.length + " / " + columns * rows, panelX + panelWidth - rightPadding, panelY + 86);
+        drawEquipmentSlots(panelX + 18, startY);
     }
+
+    const slotCount = showEquipment ? slots.length : items.length;
+    for (let index = 0; index < slotCount; index++) {
+        const slot = showEquipment ? slots[index] : null;
+        const item = slot ? inventory[slot.key] : items[index];
+        const x = startX + (index % columns) * stepX;
+        const y = startY + Math.floor(index / columns) * stepY;
+        if (slot) {
+            slot.x = x;
+            slot.y = y;
+        }
+        const hovered = drag?.active && drag.target === slot;
+        ctx.fillStyle = showEquipment ? (item ? "#343c49" : "#222731") : "rgba(50, 50, 50, 0.6)";
+        ctx.fillRect(x, y, itemSize, itemSize);
+        ctx.strokeStyle = hovered ? "#ffd76b" : item ? "#8993a3" : "#454d5b";
+        ctx.lineWidth = hovered ? 4 : 2;
+        ctx.strokeRect(x, y, itemSize, itemSize);
+        if (!item || (drag?.active && drag.source === slot)) continue;
+
+        const img = itemImages[item.itemName];
+        if (img?.complete && img.naturalWidth) {
+            ctx.drawImage(img, x + 8, y + 8, itemSize - 16, itemSize - 16);
+        }
+
+        setGameFont(14);
+        const badgeWidth = Math.max(26, ctx.measureText(item.itemAmount).width + 8);
+        ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
+        ctx.fillRect(x + itemSize - badgeWidth - 2, y + itemSize - 22, badgeWidth, 20);
+        ctx.fillStyle = "white";
+        ctx.textAlign = "right";
+        drawGameText(item.itemAmount, x + itemSize - 5, y + itemSize - 7);
+        ctx.textAlign = "center";
+        drawGameText(item.itemName, x + itemSize / 2, y + itemSize + 18, stepX - 5);
+
+        item.xPosition = x;
+        item.yPosition = y;
+    }
+    ctx.restore();
+}
+
+export function drawDraggedItem(item, { x, y }) {
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = "#343c49";
+    ctx.fillRect(x - 40, y - 40, 80, 80);
+    const img = itemImages[item.itemName];
+    if (img?.complete && img.naturalWidth) ctx.drawImage(img, x - 32, y - 32, 64, 64);
+    setGameFont(14);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "white";
+    drawGameText(item.itemName, x, y + 56);
+    ctx.restore();
 }
 
 export function drawShopInventory(inventory, playerSpeed, playerDamage, playerMaxHealth, shopName = "Shop") {

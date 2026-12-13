@@ -1,9 +1,23 @@
-import { players, enemies, enemyNextID, drops, getNextDropID, getNextEnemyID, objects, getNextObjectID } from "./state.js";
+import { players, enemies, destroyedObjects, drops, getNextDropID, getNextEnemyID, objects, objectsByTile, getNextObjectID } from "./state.js";
 import { config } from "../config/config.js";
-import { inCombatRange, startKnockback, advanceKnockback, getInteraction, getOccupiedTiles, movePlayer, broadcast, spawnEnemy, getMap, isNearby, spawnDrop, updateStats, saveProgress, saveItem, spawnObject, broadcastToNearby, sendNearbyObjects } from "./functions.js";
+import { inCombatRange, startKnockback, advanceKnockback, getInteraction, movePlayer, spawnEnemy, getMap, isNearby, spawnDrop, saveProgress, saveItem, spawnObject, broadcastToNearby, getNearbyObjects } from "./functions.js";
 
 export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASSABLE_TILES, PLAYER_SPAWN, ENEMY_SPAWNS, OBJECT_SPAWNS, MAP, supabase, biomes) {
-    function sendEnemyPosition(enemy, newPixelX, newPixelY, action) {
+    const occupiedTiles = objectsByTile;
+    for (const object of Object.values(objects)) {
+        occupiedTiles.set(object.mapY * MAP[0].length + object.mapX, object);
+    }
+
+    const views = new WeakMap();
+    const radiusX = Math.ceil(VISIBLE_TILES_X / 2) + 2;
+    const radiusY = Math.ceil(VISIBLE_TILES_Y / 2) + 2;
+
+    function inView(viewer, entity) {
+        return Math.abs(viewer.mapX - entity.mapX) <= radiusX &&
+            Math.abs(viewer.mapY - entity.mapY) <= radiusY;
+    }
+
+    function updateEnemyPosition(enemy, newPixelX, newPixelY, action) {
         enemy.pixelX = newPixelX;
         enemy.pixelY = newPixelY;
         enemy.mapX = Math.floor(enemy.pixelX / TILE_SIZE);
@@ -11,23 +25,73 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
         enemy.targetX = enemy.pixelX;
         enemy.targetY = enemy.pixelY;
 
-        broadcastToNearby(enemy, {
-            type: "enemy",
-            id: enemy.id,
-            mapX: enemy.mapX,
-            mapY: enemy.mapY,
-            pixelX: enemy.pixelX,
-            pixelY: enemy.pixelY,
-            targetX: enemy.targetX,
-            targetY: enemy.targetY,
-            health: enemy.health,
-            maxHealth: enemy.maxHealth,
-            name: enemy.name,
-            level: enemy.level,
-            direction: enemy.direction,
-            knockedBack: Boolean(enemy.knockback),
-            action
-        }, wss, players);
+        enemy.action = action;
+    }
+
+    function sendFrame(viewer, updates, playerChanges, activeEnemies) {
+        const socket = viewer.ws;
+        if (!socket || socket.readyState !== 1) return;
+        if (!views.has(socket)) {
+            views.set(socket, { players: new Set(), enemies: new Set() });
+        }
+        const view = views.get(socket);
+        for (const id in players) {
+            const player = players[id];
+            if (player === viewer) continue;
+            if (!inView(viewer, player)) {
+                if (view.players.delete(player.id)) updates.push({ type: "leave", id: player.id });
+                continue;
+            }
+            if (!view.players.has(player.id)) {
+                view.players.add(player.id);
+                updates.push({
+                    type: "join",
+                    player: {
+                        id: player.id, username: player.username, level: player.level,
+                        mapX: player.mapX, mapY: player.mapY,
+                        pixelX: player.pixelX, pixelY: player.pixelY,
+                        targetX: player.pixelX, targetY: player.pixelY,
+                        health: player.health, maxHealth: player.maxHealth,
+                        direction: player.direction, action: player.action, inBoat: player.inBoat,
+                        messages: player.messages, isTyping: player.isTyping,
+                        knockbackFacing: player.knockback?.facing
+                    }
+                });
+            } else if (playerChanges.has(player.id)) {
+                updates.push(playerChanges.get(player.id));
+            }
+        }
+
+        for (const id of view.players) {
+            if (!players[id]) view.players.delete(id);
+        }
+        for (const id of view.enemies) {
+            const enemy = enemies[id];
+            if (!enemy || !inView(viewer, enemy)) {
+                view.enemies.delete(id);
+                if (enemy) updates.push({ type: "enemyLeave", id });
+            }
+        }
+        for (const enemy of activeEnemies) {
+            if (!inView(viewer, enemy)) continue;
+            const entering = !view.enemies.has(enemy.id);
+            if (!entering && !enemy.action) continue;
+            const update = {
+                type: "enemy", id: enemy.id,
+                pixelX: enemy.pixelX, pixelY: enemy.pixelY,
+                direction: enemy.direction, action: enemy.action || "rest",
+                knockedBack: Boolean(enemy.knockback)
+            };
+            if (entering) {
+                view.enemies.add(enemy.id);
+                update.name = enemy.name;
+                update.health = enemy.health;
+                update.maxHealth = enemy.maxHealth;
+                update.level = enemy.level;
+            }
+            updates.push(update);
+        }
+        if (updates.length) socket.send(JSON.stringify(updates));
     }
 
     let locationData = {};
@@ -50,21 +114,11 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
         newDrops.clear();
         newObjects.clear();
 
-        //Clean up old chat messages (older than 5 seconds)
         const currentTime = Date.now();
-        const MESSAGE_LIFETIME = 5000; // 5 seconds
-        for (const id in players) {
-            const player = players[id];
-            if (player.messages && player.messages.length > 0) {
-                player.messages = player.messages.filter(msg =>
-                    currentTime - msg.timestamp < MESSAGE_LIFETIME
-                );
-            }
-        }
+        const MESSAGE_LIFETIME = 5000;
 
         //Handle dead enemies
         const deadEnemies = Object.keys(enemies).filter(id => enemies[id].health <= 0);
-        const deadObjects = Object.keys(objects).filter(id => objects[id].health <= 0);
 
         for (const id of deadEnemies) {
             const enemy = enemies[id];
@@ -89,7 +143,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
             delete enemies[id];
         }
 
-        for (const id of deadObjects) {
+        for (const id of destroyedObjects) {
             const object = objects[id];
             const loc = object.location;
             objectData[loc]--;
@@ -109,8 +163,10 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 }
             }
 
+            occupiedTiles.delete(object.mapY * MAP[0].length + object.mapX);
             delete objects[id];
         }
+        destroyedObjects.clear();
 
         //Broadcast only NEW drops 
         for (const dropID of newDrops) {
@@ -179,7 +235,10 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
 
 
 
-        const occupiedTiles = getOccupiedTiles(objects, MAP);
+        const frames = new Map();
+        const playerChanges = new Map();
+        const activeEnemies = [];
+        const activePlayers = Object.values(players);
 
         for (const id in players) { //Update all players
             const player = players[id];
@@ -187,10 +246,8 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
             let playerMoved = false; //Track if player  moved
             let actionChanged = false; //Track if action changed
 
-            for (let i = player.messages.length - 1; i >= 0; i--) {
-                if (player.messages[i] && Date.now() - player.messages[i].timestamp > 3000) {
-                    player.messages.splice(i, 1);
-                }
+            while (player.messages.length && currentTime - player.messages[0].timestamp >= MESSAGE_LIFETIME) {
+                player.messages.shift();
             }
 
             let position;
@@ -272,8 +329,11 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
             }
 
             // Only regenerate and send map if player moved to a new tile
+            const updates = [];
+            frames.set(player, updates);
             let sendMap = false;
             if (player.lastMapX !== player.mapX || player.lastMapY !== player.mapY) {
+                updates.push(...getNearbyObjects(player, MAP, player.lastMapX, player.lastMapY));
                 player.map = getMap(player.mapY, player.mapX, MAP, VISIBLE_TILES_X, VISIBLE_TILES_Y);
                 player.lastMapX = player.mapX;
                 player.lastMapY = player.mapY;
@@ -287,7 +347,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
 
             // Only send self updates when something actually changed
             const ws_client = player.ws;
-            if (ws_client && ws_client.readyState === 1 && (sliding || playerMoved || player.healthChanged || sendMap || promptChanged || player.messages.length > 0)) {
+            if (ws_client && ws_client.readyState === 1 && (sliding || playerMoved || player.healthChanged || sendMap || promptChanged)) {
                 const selfUpdatePayload = {
                     hit: player.hit,
                     knockbackFacing: player.knockback?.facing ?? null,
@@ -302,14 +362,9 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                     map: sendMap ? player.map : undefined,
                     interactionPrompt: promptChanged ? prompt : undefined,
                     health: player.health,
-                    username: player.username,
-                    level: player.level,
-                    gold: player.gold,
-                    inBoat: player.inBoat,
-                    messages: player.messages,
-                    inventory: player.inventory
+                    inBoat: player.inBoat
                 };
-                ws_client.send(JSON.stringify(selfUpdatePayload));
+                updates.push(selfUpdatePayload);
             }
 
             //Only broadcast to other players if this player moved, health changed, or action changed
@@ -326,21 +381,12 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                     targetX: player.targetX,
                     targetY: player.targetY,
                     health: player.health,
-                    username: player.username,
-                    level: player.level,
-                    gold: player.gold,
+                    maxHealth: player.healthChanged ? player.maxHealth : undefined,
                     inBoat: player.inBoat,
-                    messages: player.messages,
                     direction: player.direction,
-                    action: player.action,
-                    //No inventory for others
+                    action: player.action
                 };
-                broadcast(othersUpdatePayload, wss, ws_client);
-
-                // Only send nearby objects when player moves to a new tile (not every pixel)
-                if (sendMap) {
-                    sendNearbyObjects(players[id], objects, wss)
-                }
+                playerChanges.set(player.id, othersUpdatePayload);
 
                 player.healthChanged = false;
                 player.hit = undefined;
@@ -349,18 +395,19 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
 
         for (const enemyID in enemies) { //Update all enemies
             const enemy = enemies[enemyID];
+            enemy.action = null;
             if (enemy.knockback) {
+                activeEnemies.push(enemy);
                 const position = advanceKnockback(enemy, currentTime, MAP, occupiedTiles, true);
                 const action = enemy.knockback ? "hurt" : "walk";
-                sendEnemyPosition(enemy, position.newPixelX, position.newPixelY, action);
+                updateEnemyPosition(enemy, position.newPixelX, position.newPixelY, action);
                 continue;
             }
             const readyToAttack = currentTime >= enemy.nextAttackTime && enemy.damage > 0;
             let attackTarget = null;
             let target = null;
             let closestDistance = Infinity;
-            for (const playerID in players) {
-                const player = players[playerID];
+            for (const player of activePlayers) {
                 if (!isNearby([enemy.mapX, enemy.mapY], [player.mapX, player.mapY])) continue;
 
                 if (readyToAttack && inCombatRange(player, enemy, config.ENEMY_ATTACK_RANGE)) {
@@ -378,6 +425,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                     target = player;
                 }
             }
+            if (attackTarget || target) activeEnemies.push(enemy);
             if (attackTarget) {
                 const dx = attackTarget.pixelX - enemy.pixelX;
                 const dy = attackTarget.pixelY - enemy.pixelY;
@@ -391,7 +439,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 attackTarget.healthChanged = true;
                 attackTarget.hit = true;
                 startKnockback(attackTarget, enemy, config.PLAYER_KNOCKBACK_DISTANCE, currentTime);
-                sendEnemyPosition(enemy, enemy.pixelX, enemy.pixelY, "attack");
+                updateEnemyPosition(enemy, enemy.pixelX, enemy.pixelY, "attack");
                 continue;
             }
             if (!target) continue;
@@ -435,16 +483,8 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                     (checkY === 1300 && checkX === 1009) ||
                     (checkY === 1299 && checkX === 1009);
 
-                let isPassable = PASSABLE_TILES.includes(MAP[checkY][checkX]);
-
-                // Check for objects blocking the path
-                for (const id in objects) {
-                    const object = objects[id];
-                    if (object.mapX === checkX && object.mapY === checkY) {
-                        isPassable = false;
-                        break;
-                    }
-                }
+                const tile = MAP[checkY]?.[checkX];
+                const isPassable = PASSABLE_TILES.includes(tile) && !occupiedTiles.has(checkY * MAP[0].length + checkX);
 
                 if (
                     checkY < 0 || checkY >= MAP.length || checkX < 0 || checkX >= MAP[0].length ||
@@ -464,16 +504,8 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                     (checkY === 1300 && checkX === 1009) ||
                     (checkY === 1299 && checkX === 1009);
 
-                let isPassable = PASSABLE_TILES.includes(MAP[checkY][checkX]);
-
-                // Check for objects blocking the path
-                for (const id in objects) {
-                    const object = objects[id];
-                    if (object.mapX === checkX && object.mapY === checkY) {
-                        isPassable = false;
-                        break;
-                    }
-                }
+                const tile = MAP[checkY]?.[checkX];
+                const isPassable = PASSABLE_TILES.includes(tile) && !occupiedTiles.has(checkY * MAP[0].length + checkX);
 
                 if (
                     checkY < 0 || checkY >= MAP.length || checkX < 0 || checkX >= MAP[0].length ||
@@ -488,16 +520,8 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 const checkX = newTileX;
                 const checkY = newTileY;
 
-                let isPassable = PASSABLE_TILES.includes(MAP[checkY][checkX]);
-
-                // Check for objects blocking the path
-                for (const id in objects) {
-                    const object = objects[id];
-                    if (object.mapX === checkX && object.mapY === checkY) {
-                        isPassable = false;
-                        break;
-                    }
-                }
+                const tile = MAP[checkY]?.[checkX];
+                const isPassable = PASSABLE_TILES.includes(tile) && !occupiedTiles.has(checkY * MAP[0].length + checkX);
 
                 if (
                     checkY < 0 || checkY >= MAP.length || checkX < 0 || checkX >= MAP[0].length ||
@@ -509,8 +533,12 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
             }
 
             if (newPixelX !== oldPixelX || newPixelY !== oldPixelY) {
-                sendEnemyPosition(enemy, newPixelX, newPixelY, "walk");
+                updateEnemyPosition(enemy, newPixelX, newPixelY, "walk");
             }
+        }
+
+        for (const [player, updates] of frames) {
+            sendFrame(player, updates, playerChanges, activeEnemies);
         }
 
         let deadDrops = []
