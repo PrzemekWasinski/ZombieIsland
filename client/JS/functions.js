@@ -124,8 +124,8 @@ export function drawMap(currentPlayer, waterSprite, waterFrameIndex, waterFrameS
 
     // Tile type constants
     const WATER = 0;
-    const OAK_TREE = 98;
-    const FRUIT_TREE = 99;
+    const ELM_TREE = 98;
+    const APPLE_TREE = 99;
     const SELL_SHOP = 1000;
     const POTION_SHOP = 1002;
     const CRAFTING_STATION = 1003;
@@ -138,8 +138,8 @@ export function drawMap(currentPlayer, waterSprite, waterFrameIndex, waterFrameS
 
     // Tree type mapping
     const treeTypes = {
-        [OAK_TREE]: "Oak Tree",
-        [FRUIT_TREE]: "Fruit Tree"
+        [ELM_TREE]: "Green Elm",
+        [APPLE_TREE]: "Apple Tree"
     };
 
     //Only draw tiles inside the zoomed camera

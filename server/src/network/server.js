@@ -322,7 +322,7 @@ export async function startWebSocket(config, url, apiKey) {
 											const rand = Math.floor(Math.random() * 100) + 1; // 1-100
 
 											// If random number is less than chance, spawn the drop
-											if (rand < dropData.chance) {
+											if (rand <= dropData.chance) {
 												// Choose random adjacent tile (up, down, left, right)
 												const directions = [
 													{ x: 0, y: -1 },  // Up

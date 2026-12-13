@@ -1,6 +1,5 @@
 export const tileSources = {
 	//Main tile images
-	0: "../assets/map/water.png",
 	1: "../assets/map/Sand/center.png",
 	2: "../assets/map/Plains/center.png",
 	3: "../assets/map/Forest/center.png",
@@ -205,39 +204,63 @@ export const sprites = {
 };
 
 export const objectImages = {
-	//Bushes
-	"Blue Berry Bush": "../assets/objects/bushes/blue_berry_bush.png",
-	"Red Berry Bush": "../assets/objects/bushes/red_berry_bush.png",
-	"Yellow Berry Bush": "../assets/objects/bushes/yellow_berry_bush.png",
-	"Cactus": "../assets/objects/bushes/cactus.png",
-	"Fruit Cactus": "../assets/objects/bushes/fruit_cactus.png",
-	"Snow Bush": "../assets/objects/bushes/snow_bush.png",
+	//Forest
+	"Red Wildflower": "../assets/biomes/forest/flower/forest-flower-1.png",
+	"Violet Cluster": "../assets/biomes/forest/flower/forest-flower-2.png",
+	"Scarlet Cap": "../assets/biomes/forest/mushroom/forest-mushroom-1.png",
+	"Chestnut Caps": "../assets/biomes/forest/mushroom/forest-mushroom-2.png",
+	"Granite Block": "../assets/biomes/forest/rocks/forest-rock-1.png",
+	"Mossy Boulder": "../assets/biomes/forest/rocks/forest-rock-2.png",
+	"Split Boulder": "../assets/biomes/forest/rocks/forest-rock-3.png",
+	"Green Elm": "../assets/biomes/forest/trees/forest-tree-1.png",
+	"Weeping Willow": "../assets/biomes/forest/trees/forest-tree-2.png",
+	"Apple Tree": "../assets/biomes/forest/trees/forest-tree-3.png",
+	"Twisted Elm": "../assets/biomes/forest/trees/forest-tree-4.png",
+	"Bare Elm": "../assets/biomes/forest/trees/forest-tree-5.png",
 
-	//Mushrooms
-	"Vine Mushroom": "../assets/objects/mushroom/vine_mushroom.png",
-	"White Mushroom": "../assets/objects/mushroom/white_mushroom.png",
-	"Red Mushroom": "../assets/objects/mushroom/red_mushroom.png",
-	"Ice Mushroom": "../assets/objects/mushroom/ice_mushroom.png",
+	//Desert
+	"Sunbloom": "../assets/biomes/desert/flower/desert-flower-1.png",
+	"Desert Rose": "../assets/biomes/desert/flower/desert-flower-2.png",
+	"Sand Cap": "../assets/biomes/desert/mushroom/desert-mushroom-1.png",
+	"Thorn Caps": "../assets/biomes/desert/mushroom/desert-mushroom-2.png",
+	"Sandstone Pile": "../assets/biomes/desert/rocks/desert-rock-1.png",
+	"Red Mesa": "../assets/biomes/desert/rocks/desert-rock-2.png",
+	"Layered Shale": "../assets/biomes/desert/rocks/desert-rock-3.png",
+	"Oasis Palm": "../assets/biomes/desert/trees/desert-tree-1.png",
+	"Leaning Palm": "../assets/biomes/desert/trees/desert-tree-2.png",
+	"Acacia": "../assets/biomes/desert/trees/desert-tree-3.png",
+	"Fan Palm": "../assets/biomes/desert/trees/desert-tree-4.png",
+	"Desert Ironwood": "../assets/biomes/desert/trees/desert-tree-5.png",
+	"Saguaro": "../assets/biomes/desert/cacti/cactus-1.png",
+	"Blooming Saguaro": "../assets/biomes/desert/cacti/cactus-2.png",
 
-	"Ice Flower": "../assets/objects/plants/ice_flower.png",
+	//Plains
+	"Daisy": "../assets/biomes/plains/flower/plains-flower-1.png",
+	"Poppies": "../assets/biomes/plains/flower/plains-flower-2.png",
+	"Golden Chanterelle": "../assets/biomes/plains/mushroom/plains-mushroom-1.png",
+	"Meadow Caps": "../assets/biomes/plains/mushroom/plains-mushroom-2.png",
+	"Pebble Bank": "../assets/biomes/plains/rocks/plains-rock-1.png",
+	"Slate Boulder": "../assets/biomes/plains/rocks/plains-rock-2.png",
+	"Stone Fin": "../assets/biomes/plains/rocks/plains-rock-3.png",
+	"Silver Birch": "../assets/biomes/plains/trees/plains-tree-1.png",
+	"Poplar": "../assets/biomes/plains/trees/plains-tree-2.png",
+	"Meadow Elm": "../assets/biomes/plains/trees/plains-tree-3.png",
+	"Golden Maple": "../assets/biomes/plains/trees/plains-tree-4.png",
+	"Windblown Pine": "../assets/biomes/plains/trees/plains-tree-5.png",
 
-	"Ice Spike":   "../assets/objects/rocks/ice_spike.png",
-	"White Rock":  "../assets/objects/rocks/white_rock.png",
-	"Light Stone": "../assets/objects/rocks/light_stone.png",
-	"Brown Rock":  "../assets/objects/rocks/brown_rock.png",
-	"Grey Rock":   "../assets/objects/rocks/grey_rock.png",
-
-	"Desert Spikes": "../assets/objects/sand/desert_spikes.png",
-	"Desert Rock": "../assets/objects/sand/desert_rock.png",
-	"Sand Deposit": "../assets/objects/sand/sand_deposit.png",
-
-	"Fruit Tree": "../assets/objects/trees/fruit_tree.png",
-	"Oak Tree": "../assets/objects/trees/oak_tree.png",
-	"Ice Tree": "../assets/objects/trees/ice_tree.png",
-	"Christmas Tree": "../assets/objects/trees/christmas_tree.png",
-	"Snowy Tree": "../assets/objects/trees/snowy_tree.png",
-	"Palm Tree": "../assets/objects/trees/palm_tree.png",
-	"Green Palm Tree": "../assets/objects/trees/green_palm_tree.png",
+	//Snow
+	"Ice Lily": "../assets/biomes/snow/flower/snow-flower-1.png",
+	"Frost Blossoms": "../assets/biomes/snow/flower/snow-flower-2.png",
+	"Glacier Cap": "../assets/biomes/snow/mushroom/snow-mushroom-1.png",
+	"Crystal Caps": "../assets/biomes/snow/mushroom/snow-mushroom-2.png",
+	"Snowcap Boulder": "../assets/biomes/snow/rocks/snow-rock-1.png",
+	"Glacier Shard": "../assets/biomes/snow/rocks/snow-rock-2.png",
+	"Frozen Crag": "../assets/biomes/snow/rocks/snow-rock-3.png",
+	"Alpine Fir": "../assets/biomes/snow/trees/snow-tree-1.png",
+	"Frost Birch": "../assets/biomes/snow/trees/snow-tree-2.png",
+	"Frozen Snag": "../assets/biomes/snow/trees/snow-tree-3.png",
+	"Snow Spruce": "../assets/biomes/snow/trees/snow-tree-4.png",
+	"Winter Maple": "../assets/biomes/snow/trees/snow-tree-5.png",
 
 	"Sell Shop": "../assets/map/Shops/sell-shop.png",
 	"Potion Shop": "../assets/map/Shops/potion-shop.png"
@@ -317,72 +340,27 @@ export function loadImages(callback) {
 		getWeaponImage(DEFAULT_EQUIPMENT.weapon, "attack");
 		getWeaponImage(DEFAULT_EQUIPMENT.weapon, "walk_attack");
 	}
-	let totalImages = Object.keys(tileSources).length + Object.keys(sprites).length + 1; // +1 for boat sprite
-	let imagesLoaded = 0;
+	const pending = [];
 
-	const checkDone = () => {
-		imagesLoaded++;
-		if (imagesLoaded === totalImages) {
-			callback();
-		}
-	};
-
-	for (let key in tileSources) {
-		const img = new Image();
-		img.src = tileSources[key];
-
-		img.onload = checkDone;
-		img.onerror = () => console.error(`Failed to load image: ${tileSources[key]}`);
-
-		tileImages[key] = img;
+	function load(path) {
+		const image = new Image();
+		pending.push(new Promise(resolve => {
+			image.onload = resolve;
+			image.onerror = () => {
+				console.error("Failed to load image", path);
+				resolve();
+			};
+		}));
+		image.src = path;
+		return image;
 	}
 
-	for (let sprite in sprites) {
-		const spriteImg = new Image();
-		spriteImg.src = sprites[sprite][0];
+	for (const key in tileSources) tileImages[key] = load(tileSources[key]);
+	for (const sprite of Object.values(sprites)) sprite[0] = load(sprite[0]);
+	for (const key in objectImages) objectImages[key] = load(objectImages[key]);
+	for (const sprite of Object.values(playerImages)) sprite[0] = load(sprite[0]);
+	for (const key in itemImages) itemImages[key] = load(itemImages[key]);
+	boatSprite.image = load(boatSprite.path);
 
-		spriteImg.onload = checkDone;
-		spriteImg.onerror = () => console.error(`Failed to load image: ${sprites[sprite][0]}`);
-
-		sprites[sprite][0] = spriteImg;
-	}
-
-	for (let key in objectImages) {
-		const objectImg = new Image();
-		objectImg.src = objectImages[key];
-
-		objectImg.onload = checkDone;
-		objectImg.onerror = () => console.error(`Failed to load image: ${objectImages[key]}`);
-
-		objectImages[key] = objectImg;
-	}
-
-	for (let key in playerImages) {
-		const playerImg = new Image();
-		playerImg.src = playerImages[key][0];
-
-		playerImg.onload = checkDone;
-		playerImg.onerror = () => console.error(`Failed to load image: ${playerImages[key][0]}`);
-
-		playerImages[key][0] = playerImg;
-	}
-
-	for (let key in itemImages) {
-		const itemImg = new Image();
-		itemImg.src = itemImages[key];
-
-		itemImg.onload = checkDone;
-		itemImg.onerror = () => console.error(`Failed to load image: ${itemImages[key]}`);
-
-		itemImages[key] = itemImg;
-	}
-
-	// Load boat sprite
-	const boatImg = new Image();
-	boatImg.src = boatSprite.path;
-
-	boatImg.onload = checkDone;
-	boatImg.onerror = () => console.error(`Failed to load image: ${boatSprite.path}`);
-
-	boatSprite.image = boatImg;
+	Promise.all(pending).then(() => callback());
 }

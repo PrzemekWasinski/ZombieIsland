@@ -155,7 +155,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 // Roll multiple times based on the roll property
                 for (let r = 0; r < rolls; r++) {
                     const rand = Math.floor(Math.random() * 100) + 1;
-                    if (rand < possibleDrop.chance) {
+                    if (rand <= possibleDrop.chance) {
                         const dropID = getNextDropID();
                         spawnDrop(possibleDrop, object.pixelX, object.pixelY, dropID, drops, TILE_SIZE);
                         newDrops.add(dropID); // Track new drop
