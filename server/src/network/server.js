@@ -8,6 +8,14 @@ import { shops, shopCurrency } from "../config/shop.js";
 import { armourRecipes } from "../config/armour.js";
 import { items, isConsumable, getHealthRestore, getItemValue } from "../config/items.js";
 
+function readAppearance(value) {
+	if (!value || !Number.isInteger(value.style) || value.style < 0 || value.style > 4) return null;
+	const { style, skin, eyes, hair } = value;
+	const validHex = colour => typeof colour === "string" && /^#[0-9a-f]{6}$/i.test(colour);
+	if (![skin, eyes, hair].every(validHex)) return null;
+	return { style, skin, eyes, hair };
+}
+
 const getSerializablePlayer = (player) => {
 	if (!player) {
 		return null;
@@ -148,6 +156,7 @@ export async function startWebSocket(config, url, apiKey) {
 						maxHealth: characterData.maxHealth,
 						baseMaxHealth: characterData.maxHealth,
 						armour: {},
+						appearance: readAppearance(userData.user.user_metadata?.appearance),
 						damage: characterData.damage,
 						map: getMap(characterData.mapY, characterData.mapX, MAP, VISIBLE_TILES_X, VISIBLE_TILES_Y),
 						movingUp: false,
@@ -376,7 +385,9 @@ export async function startWebSocket(config, url, apiKey) {
 						if (!interaction) return;
 
 						const shop = interaction.shop;
-						if (interaction.crafting) {
+						if (interaction.customise) {
+							ws.send(JSON.stringify({ type: "customise", x: interaction.x, y: interaction.y }));
+						} else if (interaction.crafting) {
 							ws.send(JSON.stringify({ type: "crafting", x: interaction.x, y: interaction.y }));
 						} else if (!shop) {
 							changeBoatState(player, interaction, MAP);
@@ -389,6 +400,11 @@ export async function startWebSocket(config, url, apiKey) {
 						} else {
 							ws.send(JSON.stringify({ type: "sell" }));
 						}
+					} else if (data.dir === "customise" && data.pressed) {
+						const appearance = readAppearance(data.appearance);
+						if (!appearance || player.knockback || !getInteraction(player, MAP, objectsByTile)?.customise) return;
+						player.appearance = appearance;
+						broadcastToNearby(player, { type: "appearance", id: player.id, appearance }, wss, players);
 					} else if ((data.dir === "equip" || data.dir === "unequip") && data.pressed) {
 						if (changeArmour(player, data.item, data.dir === "equip")) {
 							sendInventoryUpdate(player, undefined, player.armour);

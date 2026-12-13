@@ -148,7 +148,14 @@ document.getElementById('login-button').onclick = async () => {
 	gameScreen.style.display = 'block';
 
 	//Start game and pass user ID + token
-	startGame({ userId, token });
+	startGame({
+		userId,
+		token,
+		async saveAppearance(appearance) {
+			const { error } = await supabase.auth.updateUser({ data: { appearance } });
+			if (error) throw error;
+		}
+	});
 };
 
 //Reset Password

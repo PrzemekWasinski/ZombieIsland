@@ -274,8 +274,9 @@ export const playerImages = {
 	"walk": ["../assets/player/base/walk.png", 6]
 };
 
+export const hairstyles = [null, "hair1", "hair2", "hair3", "hair4"];
+
 export const DEFAULT_EQUIPMENT = {
-	hair: "../assets/player/hair/black-fringe-long.png",
 	weapon: "../assets/player/swords/basic-sword/attack.png"
 };
 
@@ -354,6 +355,9 @@ export function loadImages(callback) {
 		return image;
 	}
 
+	for (let i = 1; i < hairstyles.length; i++) {
+		hairstyles[i] = load("../assets/player/hair/" + hairstyles[i] + ".png");
+	}
 	for (const key in tileSources) tileImages[key] = load(tileSources[key]);
 	for (const sprite of Object.values(sprites)) sprite[0] = load(sprite[0]);
 	for (const key in objectImages) objectImages[key] = load(objectImages[key]);

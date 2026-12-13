@@ -51,7 +51,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                         mapX: player.mapX, mapY: player.mapY,
                         pixelX: player.pixelX, pixelY: player.pixelY,
                         targetX: player.pixelX, targetY: player.pixelY,
-                        health: player.health, maxHealth: player.maxHealth, armour: player.armour,
+                        health: player.health, maxHealth: player.maxHealth, armour: player.armour, appearance: player.appearance,
                         direction: player.direction, action: player.action, inBoat: player.inBoat,
                         messages: player.messages, isTyping: player.isTyping,
                         knockbackFacing: player.knockback?.facing

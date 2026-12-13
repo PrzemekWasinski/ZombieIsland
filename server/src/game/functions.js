@@ -60,6 +60,7 @@ export function getInteraction(player, map, occupied) {
         for (let y = player.mapY - 1; y <= player.mapY + 1; y++) {
             for (let x = player.mapX - 1; x <= player.mapX + 1; x++) {
                 const tile = map[y]?.[x];
+                if (tile === 1004) return { customise: true, x, y, prompt: "customise your character" };
                 if (tile === 1003) return { crafting: true, x, y, prompt: "open crafting" };
                 const shop = shopTiles[tile];
                 if (shop) return { shop, prompt: shop.prompt ?? "open " + shop.name };

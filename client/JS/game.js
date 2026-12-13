@@ -1,3 +1,4 @@
+import { createCustomiser } from "./customise.js";
 import { drawButton, drawClose } from "./ui.js";
 import { equipmentSlots, DEFAULT_EQUIPMENT, loadImages, sprites, playerImages } from "./images.js";
 import {
@@ -6,7 +7,7 @@ import {
 	getWorldTime, drawWorldLighting, drawMinimap, drawMobileChatBox, drawMobileKeyboard
 } from "./functions.js"
 
-export function startGame({ userId, token }) {
+export function startGame({ userId, token, saveAppearance }) {
 	/////////////////////////////////
 	/// SERVER CONFIGURATION HERE ///	
 	/////////////////////////////////
@@ -227,6 +228,11 @@ export function startGame({ userId, token }) {
 
 	let inInventory = false;
 	let crafting = null;
+	const customiser = createCustomiser(async appearance => {
+		if (socket.readyState !== WebSocket.OPEN) throw new Error("Disconnected");
+		await saveAppearance(appearance);
+		socket.send(JSON.stringify({ type: "keydown", dir: "customise", pressed: true, appearance }));
+	});
 	let armourRecipes = [];
 	const gear = equipmentSlots.map(slot => ({ ...slot, equipped: true, stack: null }));
 	let hover = null;
@@ -834,6 +840,18 @@ export function startGame({ userId, token }) {
 				nearbyCache.objects.add(String(msg.id));
 			}
 
+		} else if (msg.type === "appearance") {
+			if (players[msg.id]) players[msg.id].appearance = msg.appearance;
+		} else if (msg.type === "customise") {
+			inInventory = inShopInventory = inSellInventory = inControlsMenu = false;
+			crafting = drag = null;
+			activeTouches.clear();
+			for (const key of Object.keys(keysHeld)) {
+				if (!keysHeld[key]) continue;
+				keysHeld[key] = false;
+				socket.send(JSON.stringify({ type: "keydown", dir: key, pressed: false, playerID: userId }));
+			}
+			customiser.show(players[playerId], msg);
 		} else if (msg.type === "crafting") {
 			inInventory = false;
 			inShopInventory = false;
@@ -933,6 +951,7 @@ export function startGame({ userId, token }) {
 	let mobileKeyboardData = null; // Store keyboard key positions
 
 	window.addEventListener("keydown", (e) => {
+		if (customiser.open) return;
 		if (e.repeat && (e.key === "Escape" || controls[e.key]?.key === "interact")) return;
 
 		if (crafting && !isTyping && (e.key === "Escape" || e.key.toLowerCase() === "e")) {
@@ -995,6 +1014,7 @@ export function startGame({ userId, token }) {
 	});
 
 	window.addEventListener("keydown", (event) => {
+		if (customiser.open) return;
 		const control = controls[event.key];
 		// Don't process controls if typing or player not ready
 		if (!control || isTyping || !playerId || !players[playerId]) return;
@@ -1369,7 +1389,8 @@ export function startGame({ userId, token }) {
 
 		drawHUD(currentPlayer);
 
-		const menuOpen = crafting || inInventory || inShopInventory || inSellInventory || inControlsMenu;
+		customiser.checkDistance();
+		const menuOpen = customiser.open || crafting || inInventory || inShopInventory || inSellInventory || inControlsMenu;
 		if (currentPlayer.interactionPrompt && !menuOpen && !isTyping && !mobileKeyboardVisible) {
 			drawInteractionPrompt(currentPlayer.interactionPrompt, isMobile);
 		}

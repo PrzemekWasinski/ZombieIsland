@@ -1,3 +1,4 @@
+import { bodySheet, hairSheet } from "./appearance.js";
 import { drawMenuFrame, drawPanel, drawSlot, drawButton, drawClose } from "./ui.js";
 import { armourLayers, tileImages, objectImages, playerImages, getEquipmentImage, getWeaponImage, itemImages, boatSprite } from "./images.js";
 
@@ -68,10 +69,10 @@ flashCanvas.width = 128;
 flashCanvas.height = 128;
 const flashContext = flashCanvas.getContext("2d");
 
-function drawCombatSprite(entity, image, sourceX, sourceY, size, x, y) {
+function drawCombatSprite(entity, image, sourceX, sourceY, size, x, y, target = ctx) {
     const elapsed = performance.now() - entity.lastHitTime;
     if (entity.lastHitTime === undefined || elapsed >= hitFlashDuration) {
-        ctx.drawImage(image, sourceX, sourceY, size, size, x, y, size, size);
+        target.drawImage(image, sourceX, sourceY, size, size, x, y, size, size);
         return;
     }
 
@@ -84,7 +85,7 @@ function drawCombatSprite(entity, image, sourceX, sourceY, size, x, y) {
     flashContext.fillStyle = "#ff2020";
     flashContext.fillRect(0, 0, size, size);
     flashContext.restore();
-    ctx.drawImage(flashCanvas, 0, 0, size, size, x, y, size, size);
+    target.drawImage(flashCanvas, 0, 0, size, size, x, y, size, size);
 }
 
 function getTileOrigin(player) {
@@ -145,6 +146,7 @@ export function drawMap(currentPlayer, currentTime) {
     const SELL_SHOP = 1000;
     const POTION_SHOP = 1002;
     const CRAFTING_STATION = 1003;
+    const CUSTOMISATION_STATION = 1004;
     const FLOOR_TILE = 3;
 
     const shopTypes = {
@@ -192,8 +194,8 @@ export function drawMap(currentPlayer, currentTime) {
                 ctx.drawImage(baseTile, screenX, screenY, tileSize, tileSize);
             }
 
-            if (tileValue === CRAFTING_STATION) {
-                ctx.fillStyle = "#ff0000";
+            if (tileValue === CRAFTING_STATION || tileValue === CUSTOMISATION_STATION) {
+                ctx.fillStyle = tileValue === CUSTOMISATION_STATION ? "#0000ff" : "#ff0000";
                 ctx.fillRect(screenX, screenY, tileSize, tileSize);
                 continue;
             }
@@ -461,7 +463,7 @@ function getHeadSheet() {
 const equipmentLayers = ["trousers", "boots", "top", "head", "hair", "weapon"];
 const northEquipmentLayers = ["trousers", "boots", "top", "weapon", "head", "hair"];
 
-function drawEquipment(player, sourceX, sourceY, screenX, screenY) {
+function drawEquipment(player, sourceX, sourceY, screenX, screenY, target = ctx) {
     const row = sourceY / tileSize;
     const offset = headOffsets[player.action]?.[row]?.[player.frameIndex];
     const headX = screenX + (offset?.[0] ?? 0);
@@ -472,8 +474,13 @@ function drawEquipment(player, sourceX, sourceY, screenX, screenY) {
         if (slot === "head") {
             if (player.action === "attack" || player.action === "walk_attack") {
                 const head = getHeadSheet();
-                if (head) drawCombatSprite(player, head, 0, sourceY, tileSize, headX, headY);
+                if (head) drawCombatSprite(player, bodySheet(head, player.appearance), 0, sourceY, tileSize, headX, headY, target);
             }
+            continue;
+        }
+        if (slot === "hair") {
+            const hair = hairSheet(player.appearance, player.previewStyle);
+            if (hair) drawCombatSprite(player, hair, 0, sourceY, tileSize, headX, headY, target);
             continue;
         }
         const hex = player.armourColours?.[slot];
@@ -482,25 +489,29 @@ function drawEquipment(player, sourceX, sourceY, screenX, screenY) {
         if (slot === "weapon") {
             const weapon = getWeaponImage(path, player.action);
             if (weapon?.complete && weapon.naturalWidth) {
-                drawCombatSprite(player, weapon, sourceX, sourceY, tileSize, screenX, screenY);
+                drawCombatSprite(player, weapon, sourceX, sourceY, tileSize, screenX, screenY, target);
             }
             continue;
         }
         const image = getEquipmentImage(path);
         if (!image.complete || !image.naturalWidth) continue;
 
-        let sheet = image;
-        let x = screenX;
-        let y = screenY;
-        if (slot === "top" || slot === "trousers" || slot === "boots") {
-            sheet = getClothingSheet(image, slot, player.action, hex);
-        } else if (slot === "hair" && image.naturalWidth === tileSize) {
-            x = headX;
-            y = headY;
-        }
+        const sheet = getClothingSheet(image, slot, player.action, hex);
         const frameX = sheet.width >= sourceX + tileSize ? sourceX : 0;
-        drawCombatSprite(player, sheet, frameX, sourceY, tileSize, x, y);
+        drawCombatSprite(player, sheet, frameX, sourceY, tileSize, screenX, screenY, target);
     }
+}
+
+export function drawAppearancePreview(canvas, appearance, row, armourColours, previewStyle) {
+    const target = canvas.getContext("2d");
+    target.clearRect(0, 0, canvas.width, canvas.height);
+    const idle = playerImages.idle[0];
+    if (!idle.naturalWidth) return;
+    const x = (canvas.width - tileSize) / 2;
+    const y = (canvas.height - tileSize) / 2 + (canvas.width < 30 ? 5 : 0);
+    const sourceY = row * tileSize;
+    target.drawImage(bodySheet(idle, appearance), 0, sourceY, tileSize, tileSize, x, y, tileSize, tileSize);
+    drawEquipment({ appearance, armourColours, previewStyle, frameIndex: 0, action: "idle" }, 0, sourceY, x, y, target);
 }
 
 export function drawPlayer(player, isCurrentPlayer, currentPlayer, sprite) { //Draw player
@@ -551,7 +562,7 @@ export function drawPlayer(player, isCurrentPlayer, currentPlayer, sprite) { //D
     const spritePath = sprite[0];
     if (!spritePath.complete || !spritePath.naturalHeight) return;
     const sourceX = player.frameIndex * tileSize;
-    drawCombatSprite(player, spritePath, sourceX, sourceY, tileSize, screenX, screenY);
+    drawCombatSprite(player, bodySheet(spritePath, player.appearance), sourceX, sourceY, tileSize, screenX, screenY);
     drawEquipment(player, sourceX, sourceY, screenX, screenY);
 
     if (!isCurrentPlayer) {

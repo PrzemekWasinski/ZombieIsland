@@ -3,7 +3,7 @@ body {
     padding: 0; 
 }
 
-canvas { 
+#game { 
     background: #111; 
     display: block; 
     margin: 0 auto; 
@@ -548,3 +548,136 @@ button:active { transform: translateY(0); filter:brightness(0.98); }
   }
 }
 /* end of styles.css */
+
+#customise {
+  width: min(1180px, 96vw);
+  max-height: 96dvh;
+  padding: 0;
+  background: #2b2022;
+  color: #ffe5b0;
+  border: 5px solid #a66439;
+  outline: 3px solid #160f16;
+  box-shadow: inset 0 0 0 3px #542d24, 0 8px #160f1699;
+  font-size: 20px;
+}
+#customise::backdrop { background: #100e1499; }
+#customise header, #customise footer, #customise .turn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#customise header {
+  background: #442721;
+  border-bottom: 3px solid #c7834b;
+  padding: 8px 14px;
+}
+#customise h2 { margin: 0 auto; color: #ffdf84; font-size: 28px; }
+#customise button {
+  background: #565366;
+  color: #fff2d7;
+  border: 2px solid #160f16;
+  border-radius: 0;
+  box-shadow: inset 0 3px #ffffff35, inset 0 -4px #0004;
+  margin: 0;
+  padding: 9px 14px;
+  width: auto;
+  font-size: 18px;
+  text-transform: none;
+  letter-spacing: normal;
+}
+#customise #custom-close { background: #a5372e; }
+#customise #custom-save { background: #36624c; }
+#customise button:disabled { opacity: .55; }
+#customise footer { padding: 0 20px 18px; }
+#customise [role=status] { margin-right: auto; }
+.custom-body {
+  display: grid;
+  grid-template-columns: 23% 1fr;
+  gap: 20px;
+  padding: 20px;
+}
+.custom-preview, .custom-picker {
+  background: #21191f;
+  border: 3px solid #160f16;
+  padding: 12px;
+  min-width: 0;
+}
+.custom-preview {
+  display: grid;
+  place-items: center;
+  background: repeating-linear-gradient(0deg,#42353a 0 30px,#382c30 30px 32px);
+}
+#customise canvas { image-rendering: pixelated; display: block; }
+.custom-preview canvas { width: 100%; max-width: 232px; }
+#customise .turn { justify-content: space-between; width: 100%; }
+.custom-options { min-width: 0; }
+#hair-styles, #colour-pickers { display: grid; gap: 12px; }
+#hair-styles { grid-template-columns: repeat(5, 1fr); margin: 6px 0 16px; }
+#customise #hair-styles button { padding: 4px; background: #443336; }
+#customise #hair-styles [aria-pressed=true] { outline: 3px solid #ffdf84; background: #784527; }
+#hair-styles canvas { margin: auto; width: 68px; max-width: 100%; }
+#colour-pickers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.custom-picker label { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.custom-picker i { width: 22px; height: 22px; border: 2px solid #ffe5b0; }
+.custom-picker .palette {
+  height: clamp(145px, 26vh, 276px);
+  position: relative;
+  background: linear-gradient(transparent,black), linear-gradient(to right,white,transparent), var(--hue);
+  touch-action: none;
+  cursor: crosshair;
+}
+.palette span {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 2px solid white;
+  box-shadow: 0 0 0 2px black;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+#customise input {
+  width: 100%;
+  border-radius: 0;
+  margin: 0;
+  box-shadow: none;
+  transform: none;
+  font-size: 19px;
+}
+#customise input[type=range] {
+  appearance: none;
+  height: 20px;
+  padding: 0;
+  margin: 15px 0;
+  background: linear-gradient(to right,red,yellow,lime,cyan,blue,magenta,red);
+  cursor: pointer;
+  accent-color: white;
+}
+#customise input[type=text] {
+  background: #160f16;
+  color: white;
+  padding: 7px;
+  text-align: center;
+  border: 2px solid #655560;
+}
+#customise input:focus { outline: 2px solid #ffdf84; }
+#customise input[aria-invalid=true] { border-color: #ff8878; }
+@media (max-width: 850px) {
+  .custom-body { grid-template-columns: 21% 1fr; gap: 8px; padding: 10px; }
+  #colour-pickers, #hair-styles { gap: 6px; }
+  .custom-picker, .custom-preview { padding: 6px; }
+  #customise .turn { gap: 4px; }
+  #customise .turn span { display: none; }
+  #customise button { padding: 7px 10px; }
+  #customise h2 { font-size: 21px; }
+  #customise footer { padding: 0 10px 10px; }
+  #customise { font-size: 16px; }
+  #hair-styles canvas { width: 44px; }
+}
+@media (max-height: 550px) {
+  #customise header, #customise footer { position: sticky; z-index: 1; background: #442721; padding: 4px 10px; }
+  #customise header { top: 0; }
+  #customise footer { bottom: 0; }
+  .custom-picker .palette { height: 115px; }
+  #customise input[type=range] { margin: 8px 0; }
+}

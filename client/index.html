@@ -105,6 +105,33 @@
     </div>
   </div>
 
+  <dialog id="customise" aria-labelledby="custom-title">
+    <header>
+      <h2 id="custom-title">Character customisation</h2>
+      <button id="custom-close" aria-label="Cancel">X</button>
+    </header>
+    <div class="custom-body">
+      <section class="custom-preview">
+        <canvas width="32" height="36" aria-label="Character preview"></canvas>
+        <div class="turn">
+          <button aria-label="Turn left">&lt;</button>
+          <span>Preview</span>
+          <button aria-label="Turn right">&gt;</button>
+        </div>
+      </section>
+      <section class="custom-options">
+        <strong>Hairstyle</strong>
+        <div id="hair-styles"></div>
+        <div id="colour-pickers"></div>
+      </section>
+    </div>
+    <footer>
+      <span role="status"></span>
+      <button id="custom-reset">Reset</button>
+      <button id="custom-save">Save changes</button>
+    </footer>
+  </dialog>
+
   <dialog id="account-message" aria-labelledby="account-message-text">
     <p id="account-message-text"></p>
     <form method="dialog">
