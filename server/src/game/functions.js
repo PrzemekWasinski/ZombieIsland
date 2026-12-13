@@ -1,6 +1,7 @@
 import { shops } from "../config/shop.js";
 import { config } from "../config/config.js";
 import { objectsByTile, players, getNextDropID, getNextEnemyID } from "./state.js";
+import { armourRecipes } from "../config/armour.js";
 import { getItemValue } from "../config/items.js";
 
 const size = config.TILE_SIZE;
@@ -59,7 +60,9 @@ export function getInteraction(player, map, occupied) {
     if (!player.inBoat) {
         for (let y = player.mapY - 1; y <= player.mapY + 1; y++) {
             for (let x = player.mapX - 1; x <= player.mapX + 1; x++) {
-                const shop = shopTiles[map[y]?.[x]];
+                const tile = map[y]?.[x];
+                if (tile === 1003) return { crafting: true, x, y, prompt: "open crafting" };
+                const shop = shopTiles[tile];
                 if (shop) return { shop, prompt: shop.prompt ?? "open " + shop.name };
             }
         }
@@ -321,6 +324,42 @@ export function saveItem(name, playerID, supabase, amount = 1) {
 
 export function deleteItem(name, playerID, supabase, amount = 1) {
 	return changeItem(name, playerID, supabase, -amount);
+}
+
+export const craftingPlayers = new WeakSet();
+
+export async function craftArmour(player, name, supabase) {
+	const recipe = armourRecipes.find(entry => entry.name === name);
+	if (!recipe || craftingPlayers.has(player)) return "Cannot craft right now";
+
+	const inventory = player.inventory;
+	const wood = inventory.Wood?.itemAmount ?? 0;
+	if (wood < recipe.wood) return "Not enough wood";
+
+	const remaining = wood - recipe.wood;
+	const afterCost = { ...inventory, Wood: { itemAmount: remaining } };
+	if (!inventorySpace(afterCost, name)) return "Inventory full";
+
+	craftingPlayers.add(player);
+	try {
+		const paid = await deleteItem("Wood", player.dbID, supabase, recipe.wood);
+		if (!paid) return "Could not spend wood";
+		if (!await saveItem(name, player.dbID, supabase)) {
+			const refunded = await saveItem("Wood", player.dbID, supabase, recipe.wood);
+			if (!refunded) {
+				inventory.Wood.itemAmount = remaining;
+				return "Craft failed and wood refund failed";
+			}
+			return "Craft failed and wood was refunded";
+		}
+
+		inventory.Wood.itemAmount = remaining;
+		const item = inventory[name] ??= { itemName: name, itemAmount: 0, itemValue: getItemValue(name) };
+		item.itemAmount++;
+		return null;
+	} finally {
+		craftingPlayers.delete(player);
+	}
 }
 
 export async function updateStats(key, newValue, supabase) {

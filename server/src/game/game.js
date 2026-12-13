@@ -1,6 +1,6 @@
 import { players, enemies, destroyedObjects, drops, getNextDropID, getNextEnemyID, objects, objectsByTile, getNextObjectID } from "./state.js";
 import { config } from "../config/config.js";
-import { inCombatRange, startKnockback, advanceKnockback, getInteraction, movePlayer, spawnEnemy, getMap, isNearby, spawnDrop, saveProgress, saveItem, inventorySpace, spawnObject, broadcastToNearby, getNearbyObjects } from "./functions.js";
+import { inCombatRange, startKnockback, advanceKnockback, getInteraction, movePlayer, spawnEnemy, getMap, isNearby, spawnDrop, saveProgress, saveItem, craftingPlayers, inventorySpace, spawnObject, broadcastToNearby, getNearbyObjects } from "./functions.js";
 
 export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASSABLE_TILES, PLAYER_SPAWN, ENEMY_SPAWNS, OBJECT_SPAWNS, MAP, supabase, biomes) {
     const occupiedTiles = objectsByTile;
@@ -587,6 +587,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                         break;
                     }
 
+                    if (craftingPlayers.has(player)) continue;
                     const quantity = drop.quantity ?? 1;
                     const pickedUp = Math.min(quantity, inventorySpace(player.inventory, drop.name));
                     if (!pickedUp) continue;

@@ -1,5 +1,9 @@
-// Item configuration for consumables and their properties
+import { armourRecipes } from "./armour.js";
+
 export const items = {
+    ...Object.fromEntries(armourRecipes.map(recipe => [
+        recipe.name, { consumable: false, value: recipe.wood * 10 }
+    ])),
     // Berries - Small health restoration
     "Blue Berry": {
         consumable: true,

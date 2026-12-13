@@ -1,10 +1,11 @@
 import { WebSocketServer } from "ws";
 import http from "http";
 import { createClient } from "@supabase/supabase-js";
-import { inCombatRange, startKnockback, getInteraction, placeBoat, changeBoatState, broadcast, updateStats, getMap, deleteItem, broadcastToNearby, getAttackObject, getNearbyObjects, sendNearbyDrops, saveProgress, spawnDrop, saveItem, inventorySpace, stackAmount } from "../game/functions.js";
+import { inCombatRange, startKnockback, getInteraction, placeBoat, changeBoatState, broadcast, updateStats, getMap, deleteItem, broadcastToNearby, getAttackObject, getNearbyObjects, sendNearbyDrops, saveProgress, spawnDrop, saveItem, craftArmour, craftingPlayers, inventorySpace, stackAmount } from "../game/functions.js";
 import { players, enemies, getNextId, objectsByTile, destroyedObjects, drops, getNextDropID } from "../game/state.js";
 import { startGame } from "../game/game.js";
 import { shops } from "../config/shop.js";
+import { armourRecipes } from "../config/armour.js";
 import { isConsumable, getHealthRestore, getItemValue } from "../config/items.js";
 
 const getSerializablePlayer = (player) => {
@@ -163,6 +164,7 @@ export async function startWebSocket(config, url, apiKey) {
 					//Send the initial state before the first game tick
 					ws.send(JSON.stringify({
 						type: "init",
+						armourRecipes,
 						serverTime: Date.now() - worldStartedAt,
 						attackCooldown: config.PLAYER_ATTACK_COOLDOWN_MS,
 						id,
@@ -193,6 +195,10 @@ export async function startWebSocket(config, url, apiKey) {
 
 					const player = players[playerId];
 					if (!player) {
+						return;
+					}
+
+					if (craftingPlayers.has(player) && ["deleteItem", "sellItem", "consumeItem", "buyItem"].includes(data.dir)) {
 						return;
 					}
 
@@ -350,7 +356,9 @@ export async function startWebSocket(config, url, apiKey) {
 						if (!interaction) return;
 
 						const shop = interaction.shop;
-						if (!shop) {
+						if (interaction.crafting) {
+							ws.send(JSON.stringify({ type: "crafting", x: interaction.x, y: interaction.y }));
+						} else if (!shop) {
 							changeBoatState(player, interaction, MAP);
 						} else if (shop.inventory) {
 							ws.send(JSON.stringify({
@@ -360,6 +368,15 @@ export async function startWebSocket(config, url, apiKey) {
 							}));
 						} else {
 							ws.send(JSON.stringify({ type: "sell" }));
+						}
+					} else if (data.dir === "craft" && data.pressed) {
+						const nearby = getInteraction(player, MAP, objectsByTile)?.crafting;
+						const error = nearby && !player.knockback
+							? await craftArmour(player, data.item, supabase)
+							: "Move closer to the crafting station";
+						sendInventoryUpdate(player);
+						if (ws.readyState === 1) {
+							ws.send(JSON.stringify({ type: "craftResult", error, item: data.item }));
 						}
 					} else if (data.dir === "message" && data.pressed) {
 						const targetPlayer = players[playerId];

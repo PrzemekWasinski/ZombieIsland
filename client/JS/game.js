@@ -1,6 +1,6 @@
 import { DEFAULT_EQUIPMENT, loadImages, sprites, playerImages, boatSprite } from "./images.js";
 import {
-	setGameFont, drawGameText, drawControls, applyCameraZoom, drawDamageNumbers, drawMap, drawPlayer, drawPlayerNames, drawEnemy, drawDrop, drawObject, drawInventory, drawDraggedItem, isNearby,
+	setGameFont, drawGameText, drawControls, drawArmourTooltip, drawCrafting, applyCameraZoom, drawDamageNumbers, drawMap, drawPlayer, drawPlayerNames, drawEnemy, drawDrop, drawObject, drawInventory, drawDraggedItem, isNearby,
 	drawInteractionPrompt, drawHUD, drawShopInventory, drawChatBox, drawPickupNotifications, drawChatToggleButton,
 	getWorldTime, drawWorldLighting, drawMinimap, drawMobileChatBox, drawMobileKeyboard
 } from "./functions.js"
@@ -47,6 +47,7 @@ export function startGame({ userId, token }) {
 		if (e.button === 0) {
 			mouseLeftX = (e.clientX - rect.left) * scaleX;
 			mouseLeftY = (e.clientY - rect.top) * scaleY;
+			if (handleCraftingInput(e)) return;
 			if (!beginItemDrag(e, "mouse")) mouseLeftClicked = true;
 		}
 	});
@@ -64,7 +65,7 @@ export function startGame({ userId, token }) {
 		e.preventDefault();
 		for (let i = 0; i < e.changedTouches.length; i++) {
 			const touch = e.changedTouches[i];
-			if (beginItemDrag(touch, touch.identifier)) continue;
+			if (handleCraftingInput(touch) || beginItemDrag(touch, touch.identifier)) continue;
 			const touchX = (touch.clientX - rect.left) * scaleX;
 			const touchY = (touch.clientY - rect.top) * scaleY;
 
@@ -254,6 +255,24 @@ export function startGame({ userId, token }) {
 	let objects = {} //All objects
 
 	let inInventory = false;
+	let crafting = null;
+	let armourRecipes = [];
+	let hover = null;
+
+	function handleCraftingInput(event) {
+		if (!crafting) return false;
+		const { x, y } = itemPointer(event);
+		const button = crafting.buttons.find(b => x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height);
+		if (!button) return false;
+		if (button.recipe) {
+			if (crafting.pending) return true;
+			crafting.pending = true;
+			crafting.message = "Crafting...";
+			socket.send(JSON.stringify({ type: "keydown", dir: "craft", pressed: true, item: button.recipe }));
+		} else if (button.label === "X") crafting = null;
+		else crafting.tab = button.label;
+		return true;
+	}
 	let inShopInventory = false;
 	let inSellInventory = false;
 	let inControlsMenu = false;
@@ -356,11 +375,15 @@ export function startGame({ userId, token }) {
 		return true;
 	}
 
+	canvas.addEventListener("mousemove", event => {
+		if (inInventory || crafting) hover = itemPointer(event);
+	});
+	canvas.addEventListener("mouseleave", () => { hover = null; });
 	window.addEventListener("mousemove", event => moveItemDrag(event, "mouse"));
 	window.addEventListener("mouseup", event => {
 		if (event.button === 0) finishItemDrag(event, "mouse");
 	});
-	window.addEventListener("blur", () => { drag = null; });
+	window.addEventListener("blur", () => { drag = null; hover = null; });
 	canvas.addEventListener("touchcancel", event => {
 		for (const touch of event.changedTouches) {
 			if (drag?.id === touch.identifier) drag = null;
@@ -519,6 +542,7 @@ export function startGame({ userId, token }) {
 
 		if ("init" === msg.type) { //Initial game setup
 			playerId = msg.id;
+			armourRecipes = msg.armourRecipes ?? [];
 			attackCooldown = msg.attackCooldown ?? attackCooldown;
 			if (msg.serverTime !== undefined) serverTimeOffset = msg.serverTime - Date.now();
 			if (msg.player) {
@@ -789,7 +813,17 @@ export function startGame({ userId, token }) {
 				nearbyCache.objects.add(String(msg.id));
 			}
 
+		} else if (msg.type === "crafting") {
+			inInventory = false;
+			inShopInventory = false;
+			inSellInventory = false;
+			drag = null;
+			crafting = { x: msg.x, y: msg.y, tab: "Armour", buttons: [], recipes: armourRecipes };
+		} else if (msg.type === "craftResult" && crafting) {
+			crafting.pending = false;
+			crafting.message = msg.error || msg.item + " added to inventory";
 		} else if ("shop" === msg.type) {
+			crafting = null;
 			inInventory = false; // Close player inventory when shop opens
 			inShopInventory = true;
 			shopInventory = msg.inventory;
@@ -800,6 +834,7 @@ export function startGame({ userId, token }) {
 			}
 
 		} else if ("sell" === msg.type) {
+			crafting = null;
 			inInventory = false; // Close player inventory when sell inventory opens
 			inSellInventory = true;
 			// Store current player position when sell inventory opens
@@ -853,6 +888,12 @@ export function startGame({ userId, token }) {
 
 	window.addEventListener("keydown", (e) => {
 		if (e.repeat && (e.key === "Escape" || controls[e.key]?.key === "interact")) return;
+
+		if (crafting && !isTyping && (e.key === "Escape" || e.key.toLowerCase() === "e")) {
+			crafting = null;
+			e.stopImmediatePropagation();
+			return;
+		}
 
 		// Close controls menu on any key press when open
 		if (inControlsMenu) {
@@ -933,6 +974,7 @@ export function startGame({ userId, token }) {
 			}
 			inControlsMenu = true;
 		} else if ("i" === e.key) {
+			crafting = null;
 			inInventory = !inInventory;
 		} 
 	});
@@ -1355,6 +1397,11 @@ export function startGame({ userId, token }) {
 		}
 
 		//Draw UI elements
+		if (crafting && (Math.abs(currentPlayer.mapX - crafting.x) > 1 || Math.abs(currentPlayer.mapY - crafting.y) > 1)) {
+			crafting = null;
+		}
+		if (!crafting && !inInventory) hover = null;
+		if (crafting) crafting.buttons = drawCrafting(crafting, inventory, hover);
 		if (!inInventory) drag = null;
 		if (inInventory) {
 			drawInventory(inventory, "Inventory", slots, drag);
@@ -1366,7 +1413,7 @@ export function startGame({ userId, token }) {
 
 		drawHUD(currentPlayer);
 
-		const menuOpen = inInventory || inShopInventory || inSellInventory || inControlsMenu;
+		const menuOpen = crafting || inInventory || inShopInventory || inSellInventory || inControlsMenu;
 		if (currentPlayer.interactionPrompt && !menuOpen && !isTyping && !mobileKeyboardVisible) {
 			drawInteractionPrompt(currentPlayer.interactionPrompt, isMobile);
 		}
@@ -1473,6 +1520,7 @@ export function startGame({ userId, token }) {
 
 					// Handle inventory button specially (don't send to server)
 					if (btn.key === "inventory") {
+						crafting = null;
 						inInventory = !inInventory;
 					} else {
 						socket.send(JSON.stringify({
@@ -1691,7 +1739,7 @@ export function startGame({ userId, token }) {
 
 			//Handle left-click to attack (desktop only) - only when NOT interacting with any GUI
 			if (!isMobile && mouseLeftClicked && !isTyping &&
-				!inInventory && !inShopInventory && !inSellInventory && !inControlsMenu &&
+				!crafting && !inInventory && !inShopInventory && !inSellInventory &&
 				playerId && players[playerId]) {
 
 				// Don't attack if the click landed on a visible GUI overlay (chat box / minimap)
@@ -1762,6 +1810,11 @@ export function startGame({ userId, token }) {
 			}
 		}
 
+		if (inInventory && hover && !drag) {
+			const name = hover.target?.stack?.itemName;
+			const armour = armourRecipes.find(recipe => recipe.name === name);
+			if (armour) drawArmourTooltip(armour, hover);
+		}
 		if (inInventory && drag?.active) drawDraggedItem(drag.source.stack, drag);
 		requestAnimationFrame(draw);
 	}

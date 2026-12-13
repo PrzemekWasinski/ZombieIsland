@@ -1,4 +1,4 @@
-import { tileImages, objectImages, playerImages, getEquipmentImage, getWeaponImage, itemImages, boatSprite } from "./images.js";
+import { equipmentSlots, tileImages, objectImages, playerImages, getEquipmentImage, getWeaponImage, itemImages, boatSprite } from "./images.js";
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -26,7 +26,7 @@ export function drawControls() {
     const bindings = [
         ["W A S D", "Move"],
         ["Space or left click", "Attack"],
-        ["E", "Use a shop or boat"],
+        ["E", "Use a shop, station or boat"],
         ["I", "Open inventory"],
         ["Left click on item", "Use, buy or sell"],
         ["T", "Open chat"],
@@ -133,6 +133,7 @@ export function drawMap(currentPlayer, waterSprite, waterFrameIndex, waterFrameS
     const SELL_SHOP = 1000;
     const UPGRADES_SHOP = 1001;
     const POTION_SHOP = 1002;
+    const CRAFTING_STATION = 1003;
     const FLOOR_TILE = 3;
 
     const shopTypes = {
@@ -205,6 +206,12 @@ export function drawMap(currentPlayer, waterSprite, waterFrameIndex, waterFrameS
 
             if (baseTile && baseTile.complete) {
                 ctx.drawImage(baseTile, screenX, screenY, tileSize, tileSize);
+            }
+
+            if (tileValue === CRAFTING_STATION) {
+                ctx.fillStyle = "#ff0000";
+                ctx.fillRect(screenX, screenY, tileSize, tileSize);
+                continue;
             }
 
             //Draw trees and shops
@@ -731,14 +738,6 @@ export function isNearby(coord1, coord2) {
 	return dx + dy <= 50;
 }
 
-const equipmentSlots = [
-    { label: "Weapon", icon: "M3 17h4v-2H5v-2H3v-2h4l9-9h4v4l-9 9v4H9v-2H7v2H5v2H2v-3h1z" },
-    { label: "Tool", icon: "M2 6h3V4h5V2h3v2h4v3h3v4h2v5h-2v-3h-2v-2h-3L5 21H2v-3L12 8V6H7v1H2z" },
-    { label: "Chestplate", icon: "M7 3h3v3h4V3h3v2h4v6h-4v9H7v-9H3V5h4z" },
-    { label: "Leggings", icon: "M5 3h14v18h-5V11h-4v10H5z" },
-    { label: "Boots", icon: "M3 4h7v16H1v-5h2z M14 4h7v11h2v5h-9z" }
-];
-
 function drawEquipmentSlots(x, y) {
     ctx.save();
     ctx.textAlign = "left";
@@ -765,11 +764,112 @@ function drawEquipmentSlots(x, y) {
     ctx.restore();
 }
 
+const panelWidth = 960;
+const panelHeight = 600;
+
+export function drawArmourTooltip(armour, hover) {
+    const width = 210;
+    const height = 76;
+    const x = hover.x + width + 16 < canvas.width ? hover.x + 16 : hover.x - width - 16;
+    const y = hover.y > height + 12 ? hover.y - height - 12 : hover.y + 12;
+    ctx.save();
+    ctx.fillStyle = "#10141c";
+    ctx.fillRect(x, y, width, height);
+    ctx.strokeStyle = "#ba9855";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, width, height);
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    setGameFont(18);
+    ctx.fillStyle = "#ffd76b";
+    drawGameText(armour.name, x + 14, y + 23, width - 28);
+    ctx.fillStyle = "#a6efae";
+    drawGameText("+" + armour.maxHealth + " Max Health", x + 14, y + 52);
+    ctx.restore();
+}
+
+export function drawCrafting({ tab, recipes, pending, message }, inventory, hover) {
+    const left = halfCanvasWidth - panelWidth / 2;
+    const top = halfCanvasHeight - panelHeight / 2;
+    const buttons = [];
+    ctx.save();
+    ctx.fillStyle = "#171a21";
+    ctx.fillRect(left, top, panelWidth, panelHeight);
+    ctx.fillStyle = "#0c0e13";
+    ctx.fillRect(left, top, panelWidth, 68);
+    ctx.strokeStyle = "#626b7b";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(left, top, panelWidth, panelHeight);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#ffd76b";
+    setGameFont(28);
+    drawGameText("Crafting", halfCanvasWidth, top + 35);
+
+    function button(label, x, y, width, height) {
+        buttons.push({ label, x, y, width, height });
+        const active = tab === label;
+        ctx.fillStyle = active ? "#494337" : "#2b3240";
+        ctx.fillRect(x, y, width, height);
+        ctx.fillStyle = active ? "#ffd76b" : "#d6dde8";
+        if (active) ctx.fillRect(x, y + height - 4, width, 4);
+        setGameFont(20);
+        drawGameText(label, x + width / 2, y + height / 2);
+    }
+
+    button("X", left + panelWidth - 58, top + 12, 44, 44);
+    const tabs = ["Weapons", "Armour", "Potions"];
+    const tabWidth = (panelWidth - 48 - 12 * (tabs.length - 1)) / tabs.length;
+    tabs.forEach((label, index) => button(label, left + 24 + index * (tabWidth + 12), top + 88, tabWidth, 52));
+    ctx.fillStyle = "#222731";
+    ctx.fillRect(left + 24, top + 156, panelWidth - 48, panelHeight - 180);
+    setGameFont(20);
+    if (tab === "Armour") {
+        const wood = inventory.Wood?.itemAmount ?? 0;
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#ffd76b";
+        drawGameText("Wood available: " + wood, left + 48, top + 186);
+        let hoveredRecipe;
+        recipes.forEach((recipe, index) => {
+            const y = top + 214 + index * 104;
+            if (hover && hover.x >= left + 44 && hover.x < left + panelWidth - 44 &&
+                hover.y >= y && hover.y < y + 92) {
+                hoveredRecipe = recipe;
+            }
+            const enough = wood >= recipe.wood;
+            ctx.fillStyle = "#303845";
+            ctx.fillRect(left + 44, y, panelWidth - 88, 92);
+            const icon = itemImages[recipe.name];
+            if (icon?.naturalWidth) ctx.drawImage(icon, left + 60, y + 14, 64, 64);
+            ctx.textAlign = "left";
+            ctx.fillStyle = "#ffffff";
+            drawGameText(recipe.name, left + 148, y + 46);
+            ctx.fillStyle = enough ? "#d6dde8" : "#ff998d";
+            drawGameText(recipe.wood + " Wood", left + 490, y + 46);
+
+            const x = left + panelWidth - 226;
+            const enabled = enough && !pending;
+            if (enabled) buttons.push({ recipe: recipe.name, x, y: y + 20, width: 160, height: 52 });
+            ctx.fillStyle = enabled ? "#37664e" : "#242a35";
+            ctx.fillRect(x, y + 20, 160, 52);
+            ctx.textAlign = "center";
+            ctx.fillStyle = enabled ? "#deffdc" : "#949eac";
+            drawGameText("Craft", x + 80, y + 46);
+        });
+        ctx.fillStyle = "#ffd76b";
+        if (message) drawGameText(message, halfCanvasWidth, top + 548);
+        if (hoveredRecipe) drawArmourTooltip(hoveredRecipe, hover);
+    } else {
+        ctx.fillStyle = "#d6dde8";
+        drawGameText("No recipes available yet", halfCanvasWidth, top + 156 + (panelHeight - 180) / 2);
+    }
+    ctx.restore();
+    return buttons;
+}
+
 export function drawInventory(inventory, title = "Inventory", slots, drag) {
     ctx.save();
     ctx.textBaseline = "alphabetic";
-    const panelWidth = 960;
-    const panelHeight = 600;
     const panelX = (canvas.width - panelWidth) / 2;
     const panelY = (canvas.height - panelHeight) / 2;
 

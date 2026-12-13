@@ -9,7 +9,7 @@ export const objectSpawns = {
             possibleDrops: [
                 {
                     name: "Blue Berry",
-                    chance: 24
+                    chance: 75
                 }
             ]
         }
@@ -25,7 +25,7 @@ export const objectSpawns = {
             possibleDrops: [
                 {
                     name: "Red Berry",
-                    chance: 24
+                    chance: 75
                 }
             ]
         }
@@ -41,7 +41,7 @@ export const objectSpawns = {
             possibleDrops: [
                 {
                     name: "Yellow Berry",
-                    chance: 24
+                    chance: 75
                 }
             ]
         }
@@ -57,7 +57,7 @@ export const objectSpawns = {
             possibleDrops: [
                 {
                     name: "Cactus Fruit",
-                    chance: 20
+                    chance: 30
                 }
             ]
         }
