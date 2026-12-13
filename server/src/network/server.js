@@ -17,6 +17,7 @@ const getSerializablePlayer = (player) => {
 };
 
 export async function startWebSocket(config, url, apiKey) {
+	const worldStartedAt = Date.now();
 	const { MOVE_SPEED, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASSABLE_TILES, PLAYER_SPAWN, ENEMY_SPAWNS, OBJECT_SPAWNS, MAP, biomes } = config;
 
 	const server = http.createServer();
@@ -149,6 +150,7 @@ export async function startWebSocket(config, url, apiKey) {
 					//Send only essential data
 					ws.send(JSON.stringify({
 						type: "init",
+						serverTime: Date.now() - worldStartedAt,
 						attackCooldown: config.PLAYER_ATTACK_COOLDOWN_MS,
 						id,
 						player: serializableNewPlayer //Send only this player's data
@@ -265,6 +267,7 @@ export async function startWebSocket(config, url, apiKey) {
 										direction: enemy.direction,
 										knockedBack: Boolean(enemy.knockback),
 										hit: true,
+										damageDealt: player.damage,
 										action: "hurt"
 									}, wss, players);
 								}
@@ -281,7 +284,8 @@ export async function startWebSocket(config, url, apiKey) {
 
 								if (dx < TILE_SIZE * 1.2 && dy < TILE_SIZE * 1.2) {
 									const oldHealth = object.health;
-									object.health = Math.max(0, object.health - 3);
+									const objectDamage = 3;
+									object.health = Math.max(0, object.health - objectDamage);
 
 									//Only broadcast if health actually changed
 									if (object.health !== oldHealth) {
@@ -339,6 +343,7 @@ export async function startWebSocket(config, url, apiKey) {
 											maxHealth: object.maxHealth,
 											name: object.name,
 											level: object.level,
+											damageDealt: objectDamage,
 											lastHitTime: object.lastHitTime
 										}, wss, players);
 									}

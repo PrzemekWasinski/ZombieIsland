@@ -1,8 +1,8 @@
 import { loadImages, sprites, playerImages, boatSprite } from "./images.js";
 import {
-	applyCameraZoom, drawMap, drawPlayer, drawEnemy, drawDrop, drawObject, drawInventory, isNearby,
+	setGameFont, drawGameText, drawControls, applyCameraZoom, drawDamageNumbers, drawMap, drawPlayer, drawPlayerNames, drawEnemy, drawDrop, drawObject, drawInventory, isNearby,
 	drawInteractionPrompt, drawHUD, drawShopInventory, drawChatBox, drawPickupNotifications, drawChatToggleButton,
-	drawMinimap, drawMobileChatBox, drawMobileKeyboard
+	getWorldTime, drawWorldLighting, drawMinimap, drawMobileChatBox, drawMobileKeyboard
 } from "./functions.js"
 
 export function startGame({ userId, token }) {
@@ -275,6 +275,7 @@ export function startGame({ userId, token }) {
 	});
 
 	let attackCooldown = 250;
+	let serverTimeOffset = 0;
 	let playerId = null; //player ID (not userID)
 
 	let players = {}; //All players
@@ -298,10 +299,6 @@ export function startGame({ userId, token }) {
 	const minimapImage = new Image();
 	minimapImage.src = "../assets/HUD/map.png";
 
-	// Load controls menu image
-	const controlsImage = new Image();
-	controlsImage.src = "../assets/UI/controls.png";
-
 	// Load water sprite animation
 	const waterSprite = new Image();
 	waterSprite.src = "../assets/map/Water/water-sprite.png";
@@ -312,6 +309,14 @@ export function startGame({ userId, token }) {
 	const WATER_FRAME_COUNT = 4;
 
 	let globalChatMessages = []; // Global chat message queue
+	const damageNumbers = [];
+
+	function recordDamage(target, amount) {
+		if (amount > 0) {
+			damageNumbers.unshift({ target, amount, time: performance.now() });
+		}
+	}
+
 	let pickupNotifications = []; // Item pickup notifications queue
 
 	let lastFrameTime = performance.now(); //Last frame time
@@ -422,6 +427,7 @@ export function startGame({ userId, token }) {
 		if ("init" === msg.type) { //Initial game setup
 			playerId = msg.id;
 			attackCooldown = msg.attackCooldown ?? attackCooldown;
+			if (msg.serverTime !== undefined) serverTimeOffset = msg.serverTime - Date.now();
 			if (msg.player) {
 				players[msg.id] = msg.player;
 				const player = players[msg.id];
@@ -629,6 +635,7 @@ export function startGame({ userId, token }) {
 					updateEnemyAction(enemy, msg);
 				}
 				if (msg.hit) enemies[msg.id].lastHitTime = performance.now();
+				recordDamage(enemies[msg.id], msg.damageDealt);
 				nearbyCache.enemies.add(msg.id);
 			}
 
@@ -674,6 +681,7 @@ export function startGame({ userId, token }) {
 					if (msg.name !== undefined) object.name = msg.name;
 					if (msg.lastHitTime !== undefined) object.lastHitTime = Date.now();
 				}
+				recordDamage(objects[msg.id], msg.damageDealt);
 				nearbyCache.objects.add(msg.id);
 			}
 
@@ -1219,6 +1227,10 @@ export function startGame({ userId, token }) {
 			drawPlayer(currentPlayer, true, currentPlayer, sprite);
 		}
 
+		const worldTime = getWorldTime(Date.now() + serverTimeOffset);
+		drawWorldLighting(worldTime);
+		drawDamageNumbers(damageNumbers, currentPlayer);
+		drawPlayerNames();
 		ctx.restore();
 
 		// Check if player has moved too far from shop/sell inventory
@@ -1412,10 +1424,10 @@ export function startGame({ userId, token }) {
 				ctx.lineWidth = 2;
 				ctx.strokeRect(btn.x, btn.y, width, height);
 				ctx.fillStyle = "white";
-				ctx.font = "bold 20px Arial";
+				setGameFont(20);
 				ctx.textAlign = "center";
 				ctx.textBaseline = "middle";
-				ctx.fillText(label, btn.x + width / 2, btn.y + height / 2);
+				drawGameText(label, btn.x + width / 2, btn.y + height / 2);
 			};
 
 			if (!mobileKeyboardVisible) {
@@ -1434,7 +1446,7 @@ export function startGame({ userId, token }) {
 		}
 
 		// Draw minimap
-		const minimapButtons = drawMinimap(players[playerId], minimapImage, minimapVisible, isMobile);
+		const minimapButtons = drawMinimap(currentPlayer, minimapImage, minimapVisible, isMobile, worldTime);
 
 		// Draw controls menu (after chat and minimap so overlay covers them)
 		let logoutButton = null;
@@ -1443,32 +1455,7 @@ export function startGame({ userId, token }) {
 			ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
 			ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-			// Draw controls image in center with background
-			if (controlsImage.complete) {
-				const imgWidth = controlsImage.width;
-				const imgHeight = controlsImage.height;
-				const padding = 30;
-				const bgWidth = imgWidth + padding * 2;
-				const bgHeight = imgHeight + padding * 2;
-				const bgX = (canvas.width - bgWidth) / 2;
-				const bgY = (canvas.height - bgHeight) / 2;
-				const imgX = (canvas.width - imgWidth) / 2;
-				const imgY = (canvas.height - imgHeight) / 2;
-
-				// Draw semi-transparent black background rectangle (like inventory)
-				ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
-				ctx.fillRect(bgX, bgY, bgWidth, bgHeight);
-
-				// Draw border
-				ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
-				ctx.lineWidth = 3;
-				ctx.strokeRect(bgX, bgY, bgWidth, bgHeight);
-
-				// Draw controls image with brightness filter (only affects non-transparent pixels)
-				ctx.filter = "brightness(1.8) contrast(1.1)";
-				ctx.drawImage(controlsImage, imgX, imgY);
-				ctx.filter = "none"; // Reset filter
-			}
+			drawControls();
 
 			// Draw logout button in top left (bigger size)
 			const buttonWidth = 150;
@@ -1487,10 +1474,10 @@ export function startGame({ userId, token }) {
 
 			// Button text
 			ctx.fillStyle = "white";
-			ctx.font = "bold 18px Arial";
+			setGameFont(18);
 			ctx.textAlign = "center";
 			ctx.textBaseline = "middle";
-			ctx.fillText("Logout", buttonX + buttonWidth / 2, buttonY + buttonHeight / 2);
+			drawGameText("Logout", buttonX + buttonWidth / 2, buttonY + buttonHeight / 2);
 
 			logoutButton = { x: buttonX, y: buttonY, width: buttonWidth, height: buttonHeight };
 		}
