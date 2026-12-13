@@ -1,4 +1,5 @@
-import { equipmentSlots, tileImages, objectImages, playerImages, getEquipmentImage, getWeaponImage, itemImages, boatSprite } from "./images.js";
+import { drawMenuFrame, drawPanel, drawSlot, drawButton, drawClose } from "./ui.js";
+import { armourLayers, tileImages, objectImages, playerImages, getEquipmentImage, getWeaponImage, itemImages, boatSprite } from "./images.js";
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -8,8 +9,8 @@ const halfCanvasWidth = canvas.width / 2; //Half canvas width
 const halfCanvasHeight = canvas.height / 2; //Half canvas height
 const halfTileSize = tileSize / 2; //Half tile size
 
-export function setGameFont(size) {
-    ctx.font = "bold " + size + "px Arial, sans-serif";
+export function setGameFont(size, weight = "bold") {
+    ctx.font = weight + " " + size + "px PixelOperator, monospace";
 }
 
 export function drawGameText(text, x, y, maxWidth = canvas.width) {
@@ -36,22 +37,17 @@ export function drawControls() {
     const left = halfCanvasWidth - 360;
     const top = halfCanvasHeight - 300;
     ctx.save();
-    ctx.fillStyle = "rgba(0, 0, 0, 0.88)";
-    ctx.fillRect(left, top, 720, 600);
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(left, top, 720, 600);
+    drawMenuFrame(left, top, 720, 600);
     ctx.textBaseline = "middle";
     ctx.textAlign = "center";
     ctx.fillStyle = "#FFD700";
     setGameFont(30);
-    drawGameText("Controls", halfCanvasWidth, top + 44);
+    drawGameText("Controls", halfCanvasWidth, top + 32);
     setGameFont(23);
     for (let i = 0; i < bindings.length; i++) {
         const [key, action] = bindings[i];
         const y = top + 104 + i * 59;
-        ctx.fillStyle = "#333641";
-        ctx.fillRect(left + 40, y - 22, 248, 44);
+        drawButton(left + 40, y - 22, 248, 44);
         ctx.textAlign = "center";
         ctx.fillStyle = "#FFD700";
         drawGameText(key, left + 164, y);
@@ -131,14 +127,12 @@ export function drawMap(currentPlayer, waterSprite, waterFrameIndex, waterFrameS
     const OAK_TREE = 98;
     const FRUIT_TREE = 99;
     const SELL_SHOP = 1000;
-    const UPGRADES_SHOP = 1001;
     const POTION_SHOP = 1002;
     const CRAFTING_STATION = 1003;
     const FLOOR_TILE = 3;
 
     const shopTypes = {
         [SELL_SHOP]: "Sell Shop",
-        [UPGRADES_SHOP]: "Upgrades Shop",
         [POTION_SHOP]: "Potion Shop"
     };
 
@@ -275,9 +269,10 @@ function drawHealthBar(entity, screenX, screenY) {
 }
 
 const playerNames = [];
+const typingIndicators = [];
 
 export function drawPlayerNames() {
-    if (!playerNames.length) return;
+    if (!playerNames.length && !typingIndicators.length) return;
     ctx.save();
     ctx.fillStyle = "white";
     ctx.textAlign = "center";
@@ -286,6 +281,17 @@ export function drawPlayerNames() {
     for (const name of playerNames) {
         drawGameText(name.text, name.x, name.y);
     }
+    for (const { x, y } of typingIndicators) {
+        ctx.fillStyle = "#160f16";
+        ctx.fillRect(x - 17, y - 10, 34, 17);
+        ctx.fillRect(x - 3, y + 7, 6, 3);
+        ctx.fillStyle = "#ffe4a4";
+        for (let i = 0; i < 3; i++) {
+            const bounce = Math.round(Math.sin(performance.now() / 150 - i) * 2);
+            ctx.fillRect(x - 11 + i * 9, y - 4 - bounce, 5, 5);
+        }
+    }
+    typingIndicators.length = 0;
     ctx.restore();
     playerNames.length = 0;
 }
@@ -369,11 +375,42 @@ function clothingPose(action, row, frame) {
 
 const clothingSheets = new WeakMap();
 
-function getClothingSheet(image, slot, action) {
+function tintClothing(layer, hex) {
+    const { width, height } = layer.canvas;
+    const pixels = layer.getImageData(0, 0, width, height);
+    const data = pixels.data;
+    const colour = parseInt(hex.slice(1), 16);
+    const red = colour >> 16;
+    const green = (colour >> 8) & 255;
+    const blue = colour & 255;
+    let darkest = 255;
+    let lightest = 0;
+
+    //Find the shade range without counting transparent pixels
+    for (let i = 0; i < data.length; i += 4) {
+        if (!data[i + 3]) continue;
+        const shade = (data[i] + data[i + 1] + data[i + 2]) / 3;
+        darkest = Math.min(darkest, shade);
+        lightest = Math.max(lightest, shade);
+    }
+
+    //Keep outlines black and lift the midtones
+    for (let i = 0; i < data.length; i += 4) {
+        if (!data[i + 3]) continue;
+        const shade = (data[i] + data[i + 1] + data[i + 2]) / 3;
+        const amount = lightest === darkest ? 1 : Math.sqrt((shade - darkest) / (lightest - darkest));
+        data[i] = red * amount;
+        data[i + 1] = green * amount;
+        data[i + 2] = blue * amount;
+    }
+    layer.putImageData(pixels, 0, 0);
+}
+
+function getClothingSheet(image, slot, action, hex) {
     if (image.naturalWidth !== tileSize) return image;
     if (!clothingSheets.has(image)) clothingSheets.set(image, new Map());
     const sheets = clothingSheets.get(image);
-    const key = slot + action;
+    const key = slot + action + hex;
     if (sheets.has(key)) return sheets.get(key);
 
     const sheet = document.createElement("canvas");
@@ -404,6 +441,7 @@ function getClothingSheet(image, slot, action) {
             layer.drawImage(image, split, y + 40, tileSize - split, 24, x + split + offsets.rightX, rightY, tileSize - split, 24);
         }
     }
+    if (hex) tintClothing(layer, hex);
     sheets.set(key, sheet);
     return sheet;
 }
@@ -445,7 +483,8 @@ function drawEquipment(player, sourceX, sourceY, screenX, screenY) {
             }
             continue;
         }
-        const path = player.equipment?.[slot];
+        const hex = player.armourColours?.[slot];
+        const path = hex ? armourLayers[slot] : player.equipment?.[slot];
         if (!path) continue;
         if (slot === "weapon") {
             const weapon = getWeaponImage(path, player.action);
@@ -461,7 +500,7 @@ function drawEquipment(player, sourceX, sourceY, screenX, screenY) {
         let x = screenX;
         let y = screenY;
         if (slot === "top" || slot === "trousers" || slot === "boots") {
-            sheet = getClothingSheet(image, slot, player.action);
+            sheet = getClothingSheet(image, slot, player.action, hex);
         } else if (slot === "hair" && image.naturalWidth === tileSize) {
             x = headX;
             y = headY;
@@ -594,24 +633,8 @@ export function drawPlayer(player, isCurrentPlayer, currentPlayer, sprite) { //D
         space += 23;
     }
 
-    // Show typing indicator
-    if (player.isTyping && !isCurrentPlayer) {
-        const typingY = (screenY - 40) - space;
-        const dotSize = 3;
-        const dotSpacing = 5;
-        const animationSpeed = 500; // ms per animation cycle
-        const time = Date.now() % animationSpeed;
-        const animationProgress = time / animationSpeed;
-
-        // Draw "..." with bouncing animation
-        ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
-        for (let i = 0; i < 3; i++) {
-            const dotX = screenX + 32 + (i - 1) * (dotSize * 2 + dotSpacing);
-            const bounce = Math.abs(Math.sin((animationProgress + i * 0.33) * Math.PI * 2)) * 3;
-            ctx.beginPath();
-            ctx.arc(dotX, typingY - bounce, dotSize, 0, Math.PI * 2);
-            ctx.fill();
-        }
+    if (player.isTyping) {
+        typingIndicators.push({ x: screenX + halfTileSize, y: screenY - 41 - space });
     }
 }
 
@@ -738,7 +761,7 @@ export function isNearby(coord1, coord2) {
 	return dx + dy <= 50;
 }
 
-function drawEquipmentSlots(x, y) {
+function drawEquipmentSlots(x, y, equipmentSlots, drag) {
     ctx.save();
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
@@ -746,11 +769,9 @@ function drawEquipmentSlots(x, y) {
     for (let i = 0; i < equipmentSlots.length; i++) {
         const slot = equipmentSlots[i];
         const top = y + i * 98;
-        ctx.fillStyle = "#29251e";
-        ctx.fillRect(x, top, 80, 80);
-        ctx.strokeStyle = "#ba9855";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(x, top, 80, 80);
+        slot.x = x;
+        slot.y = top;
+        drawSlot(x, top, slot.stack, drag?.active && drag.target === slot, true);
         if (!slot.shape) slot.shape = new Path2D(slot.icon);
         ctx.save();
         ctx.translate(x + 16, top + 16);
@@ -758,6 +779,12 @@ function drawEquipmentSlots(x, y) {
         ctx.fillStyle = "#89754e";
         ctx.fill(slot.shape);
         ctx.restore();
+        const icon = itemImages[slot.stack?.itemName];
+        if (icon?.naturalWidth && !(drag?.active && drag.source === slot)) {
+            ctx.fillStyle = "#443336";
+            ctx.fillRect(x + 7, top + 10, 66, 60);
+            ctx.drawImage(icon, x + 8, top + 8, 64, 64);
+        }
         ctx.fillStyle = "#ffe4a4";
         drawGameText(slot.label, x + 92, top + 40);
     }
@@ -773,11 +800,7 @@ export function drawArmourTooltip(armour, hover) {
     const x = hover.x + width + 16 < canvas.width ? hover.x + 16 : hover.x - width - 16;
     const y = hover.y > height + 12 ? hover.y - height - 12 : hover.y + 12;
     ctx.save();
-    ctx.fillStyle = "#10141c";
-    ctx.fillRect(x, y, width, height);
-    ctx.strokeStyle = "#ba9855";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(x, y, width, height);
+    drawPanel(x, y, width, height);
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
     setGameFont(18);
@@ -793,26 +816,22 @@ export function drawCrafting({ tab, recipes, pending, message }, inventory, hove
     const top = halfCanvasHeight - panelHeight / 2;
     const buttons = [];
     ctx.save();
-    ctx.fillStyle = "#171a21";
-    ctx.fillRect(left, top, panelWidth, panelHeight);
-    ctx.fillStyle = "#0c0e13";
-    ctx.fillRect(left, top, panelWidth, 68);
-    ctx.strokeStyle = "#626b7b";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(left, top, panelWidth, panelHeight);
+    drawMenuFrame(left, top, panelWidth, panelHeight, "forge");
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#ffd76b";
     setGameFont(28);
-    drawGameText("Crafting", halfCanvasWidth, top + 35);
+    drawGameText("Crafting", halfCanvasWidth, top + 32);
 
     function button(label, x, y, width, height) {
         buttons.push({ label, x, y, width, height });
         const active = tab === label;
-        ctx.fillStyle = active ? "#494337" : "#2b3240";
-        ctx.fillRect(x, y, width, height);
-        ctx.fillStyle = active ? "#ffd76b" : "#d6dde8";
-        if (active) ctx.fillRect(x, y + height - 4, width, 4);
+        if (label === "X") {
+            drawClose(x, y, width);
+            return;
+        }
+        drawButton(x, y, width, height, active ? "active" : "normal");
+        ctx.fillStyle = active ? "#ffdf84" : "#fff2d7";
         setGameFont(20);
         drawGameText(label, x + width / 2, y + height / 2);
     }
@@ -821,37 +840,43 @@ export function drawCrafting({ tab, recipes, pending, message }, inventory, hove
     const tabs = ["Weapons", "Armour", "Potions"];
     const tabWidth = (panelWidth - 48 - 12 * (tabs.length - 1)) / tabs.length;
     tabs.forEach((label, index) => button(label, left + 24 + index * (tabWidth + 12), top + 88, tabWidth, 52));
-    ctx.fillStyle = "#222731";
+    ctx.fillStyle = "#1c151b";
     ctx.fillRect(left + 24, top + 156, panelWidth - 48, panelHeight - 180);
     setGameFont(20);
     if (tab === "Armour") {
-        const wood = inventory.Wood?.itemAmount ?? 0;
         ctx.textAlign = "left";
         ctx.fillStyle = "#ffd76b";
-        drawGameText("Wood available: " + wood, left + 48, top + 186);
+        drawGameText("Armour", left + 48, top + 186);
+        drawGameText("Materials (owned / required)", left + 420, top + 186);
         let hoveredRecipe;
-        recipes.forEach((recipe, index) => {
+        recipes.forEach((armour, index) => {
             const y = top + 214 + index * 104;
             if (hover && hover.x >= left + 44 && hover.x < left + panelWidth - 44 &&
                 hover.y >= y && hover.y < y + 92) {
-                hoveredRecipe = recipe;
+                hoveredRecipe = armour;
             }
-            const enough = wood >= recipe.wood;
-            ctx.fillStyle = "#303845";
-            ctx.fillRect(left + 44, y, panelWidth - 88, 92);
-            const icon = itemImages[recipe.name];
+            const materials = Object.entries(armour.recipe);
+            const enough = materials.every(([name, cost]) => (inventory[name]?.itemAmount ?? 0) >= cost);
+            drawButton(left + 44, y, panelWidth - 88, 92, "disabled");
+            const icon = itemImages[armour.name];
             if (icon?.naturalWidth) ctx.drawImage(icon, left + 60, y + 14, 64, 64);
             ctx.textAlign = "left";
             ctx.fillStyle = "#ffffff";
-            drawGameText(recipe.name, left + 148, y + 46);
-            ctx.fillStyle = enough ? "#d6dde8" : "#ff998d";
-            drawGameText(recipe.wood + " Wood", left + 490, y + 46);
+            drawGameText(armour.name, left + 148, y + 46);
+            const lineHeight = Math.min(26, 80 / materials.length);
+            setGameFont(Math.min(19, lineHeight - 2));
+            materials.forEach(([name, cost], row) => {
+                const owned = inventory[name]?.itemAmount ?? 0;
+                const offset = (row - (materials.length - 1) / 2) * lineHeight;
+                ctx.fillStyle = owned >= cost ? "#d6dde8" : "#ff998d";
+                drawGameText(name + "  " + owned + " / " + cost, left + 420, y + 46 + offset, 290);
+            });
+            setGameFont(20);
 
             const x = left + panelWidth - 226;
             const enabled = enough && !pending;
-            if (enabled) buttons.push({ recipe: recipe.name, x, y: y + 20, width: 160, height: 52 });
-            ctx.fillStyle = enabled ? "#37664e" : "#242a35";
-            ctx.fillRect(x, y + 20, 160, 52);
+            if (enabled) buttons.push({ recipe: armour.name, x, y: y + 20, width: 160, height: 52 });
+            drawButton(x, y + 20, 160, 52, enabled ? "craft" : "disabled");
             ctx.textAlign = "center";
             ctx.fillStyle = enabled ? "#deffdc" : "#949eac";
             drawGameText("Craft", x + 80, y + 46);
@@ -867,34 +892,45 @@ export function drawCrafting({ tab, recipes, pending, message }, inventory, hove
     return buttons;
 }
 
-export function drawInventory(inventory, title = "Inventory", slots, drag) {
+function drawShopBalance(currency, amount, x, y) {
+    ctx.save();
+    drawButton(x, y, 148, 36, "disabled");
+    const coin = itemImages[currency];
+    if (coin?.naturalWidth) ctx.drawImage(coin, x + 10, y + 4, 28, 28);
+    ctx.fillStyle = "#ffdf84";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    setGameFont(19);
+    drawGameText(amount + " " + currency, x + 136, y + 18, 96);
+    ctx.restore();
+}
+
+export function menuCloseButton() {
+    return { x: halfCanvasWidth + panelWidth / 2 - 62, y: halfCanvasHeight - panelHeight / 2 + 10, size: 40 };
+}
+
+function drawMenuClose() {
+    const { x, y, size } = menuCloseButton();
+    drawClose(x, y, size);
+}
+
+export function drawInventory(inventory, title = "Inventory", slots, drag, gear, currency) {
     ctx.save();
     ctx.textBaseline = "alphabetic";
     const panelX = (canvas.width - panelWidth) / 2;
     const panelY = (canvas.height - panelHeight) / 2;
 
-    // Draw main panel background
-    ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
-    ctx.fillRect(panelX, panelY, panelWidth, panelHeight);
-
-    // Draw panel border
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(panelX, panelY, panelWidth, panelHeight);
-
-    // Draw title bar
-    ctx.fillStyle = "rgba(0, 0, 0, 0.9)";
-    ctx.fillRect(panelX, panelY, panelWidth, 50);
-    ctx.strokeRect(panelX, panelY, panelWidth, 50);
-
+    drawMenuFrame(panelX, panelY, panelWidth, panelHeight);
     // Title text
     ctx.fillStyle = "#FFD700";
     setGameFont(28);
     ctx.textAlign = "center";
-    drawGameText(title, panelX + panelWidth / 2, panelY + 35);
+    drawGameText(title, panelX + panelWidth / 2, panelY + 40);
 
+    drawMenuClose();
     const showEquipment = title === "Inventory";
-    const items = Object.values(inventory).filter(item => item.itemAmount > 0);
+    if (!showEquipment) drawShopBalance(currency, inventory[currency]?.itemAmount ?? 0, panelX + panelWidth - 222, panelY + 10);
+    const items = Object.values(inventory).filter(item => item.itemAmount > 0 && (showEquipment || item.itemName !== currency));
     const itemSize = 80;
     const columns = 8;
     const startX = panelX + (showEquipment ? 224 : 40);
@@ -904,9 +940,7 @@ export function drawInventory(inventory, title = "Inventory", slots, drag) {
     const stepY = showEquipment ? 124 : 134;
 
     if (showEquipment) {
-        ctx.fillStyle = "#171a21";
-        ctx.fillRect(panelX + 1, panelY + 51, panelWidth - 2, panelHeight - 52);
-        ctx.fillStyle = "#3f4550";
+        ctx.fillStyle = "#835538";
         ctx.fillRect(panelX + 202, panelY + 70, 2, 508);
         ctx.textAlign = "left";
         ctx.fillStyle = "#ffd76b";
@@ -916,7 +950,7 @@ export function drawInventory(inventory, title = "Inventory", slots, drag) {
         ctx.textAlign = "right";
         ctx.fillStyle = "#d6dde8";
         drawGameText(slots.filter(slot => slot.stack).length + " / " + slots.length, panelX + panelWidth - rightPadding, panelY + 86);
-        drawEquipmentSlots(panelX + 18, startY);
+        drawEquipmentSlots(panelX + 18, startY, gear, drag);
     }
 
     const slotCount = showEquipment ? slots.length : items.length;
@@ -930,11 +964,7 @@ export function drawInventory(inventory, title = "Inventory", slots, drag) {
             slot.y = y;
         }
         const hovered = drag?.active && drag.target === slot;
-        ctx.fillStyle = showEquipment ? (item ? "#343c49" : "#222731") : "rgba(50, 50, 50, 0.6)";
-        ctx.fillRect(x, y, itemSize, itemSize);
-        ctx.strokeStyle = hovered ? "#ffd76b" : item ? "#8993a3" : "#454d5b";
-        ctx.lineWidth = hovered ? 4 : 2;
-        ctx.strokeRect(x, y, itemSize, itemSize);
+        drawSlot(x, y, item, hovered);
         if (!item || (drag?.active && drag.source === slot)) continue;
 
         const img = itemImages[item.itemName];
@@ -943,12 +973,12 @@ export function drawInventory(inventory, title = "Inventory", slots, drag) {
         }
 
         setGameFont(14);
-        const badgeWidth = Math.max(26, ctx.measureText(item.itemAmount).width + 8);
+        const badgeWidth = Math.min(itemSize - 4, Math.max(26, ctx.measureText(item.itemAmount).width + 8));
         ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
         ctx.fillRect(x + itemSize - badgeWidth - 2, y + itemSize - 22, badgeWidth, 20);
         ctx.fillStyle = "white";
         ctx.textAlign = "right";
-        drawGameText(item.itemAmount, x + itemSize - 5, y + itemSize - 7);
+        drawGameText(item.itemAmount, x + itemSize - 5, y + itemSize - 7, badgeWidth - 6);
         ctx.textAlign = "center";
         drawGameText(item.itemName, x + itemSize / 2, y + itemSize + 18, stepX - 5);
 
@@ -959,45 +989,23 @@ export function drawInventory(inventory, title = "Inventory", slots, drag) {
 }
 
 export function drawDraggedItem(item, { x, y }) {
-    ctx.save();
-    ctx.globalAlpha = 0.85;
-    ctx.fillStyle = "#343c49";
-    ctx.fillRect(x - 40, y - 40, 80, 80);
     const img = itemImages[item.itemName];
     if (img?.complete && img.naturalWidth) ctx.drawImage(img, x - 32, y - 32, 64, 64);
-    setGameFont(14);
-    ctx.textAlign = "center";
-    ctx.fillStyle = "white";
-    drawGameText(item.itemName, x, y + 56);
-    ctx.restore();
 }
 
-export function drawShopInventory(inventory, playerSpeed, playerDamage, playerMaxHealth, shopName = "Shop") {
-    // Shop panel settings
-    const panelWidth = 960;
-    const panelHeight = 600;
+export function drawShopInventory(inventory, shopName, currency, balance) {
     const panelX = (canvas.width - panelWidth) / 2;
     const panelY = (canvas.height - panelHeight) / 2;
-
-    // Draw main panel background
-    ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
-    ctx.fillRect(panelX, panelY, panelWidth, panelHeight);
-
-    // Draw panel border
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(panelX, panelY, panelWidth, panelHeight);
-
-    // Draw title bar
-    ctx.fillStyle = "rgba(0, 0, 0, 0.9)";
-    ctx.fillRect(panelX, panelY, panelWidth, 50);
-    ctx.strokeRect(panelX, panelY, panelWidth, 50);
-
+    const theme = shopName === "Potion Shop" ? "potion" : "forge";
+    drawMenuFrame(panelX, panelY, panelWidth, panelHeight, theme);
+    ctx.textBaseline = "alphabetic";
     // Title text
     ctx.fillStyle = "#FFD700";
     setGameFont(28);
     ctx.textAlign = "center";
-    drawGameText(shopName, panelX + panelWidth / 2, panelY + 35);
+    drawGameText(shopName, panelX + panelWidth / 2, panelY + 40);
+    drawMenuClose();
+    drawShopBalance(currency, balance, panelX + panelWidth - 222, panelY + 10);
 
     // Item grid settings - calculate to fit evenly
     const itemSize = 80;
@@ -1017,15 +1025,7 @@ export function drawShopInventory(inventory, playerSpeed, playerDamage, playerMa
         const x = startX + col * (itemSize + itemSpacing);
         const y = startY + row * (itemSize + itemSpacing + rowSpacing);
 
-        // Draw item slot background
-        ctx.fillStyle = "rgba(50, 50, 50, 0.6)";
-        ctx.fillRect(x, y, itemSize, itemSize);
-
-        // Draw item slot border
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(x, y, itemSize, itemSize);
-
+        drawSlot(x, y, true, false);
         // Draw item image
         const img = itemImages[currentItem.itemName];
         try {
@@ -1033,50 +1033,17 @@ export function drawShopInventory(inventory, playerSpeed, playerDamage, playerMa
         } catch (error) {
         }
 
-        // Draw price in bottom-right corner with gold background
-        const isMaxed = (currentItem.itemName === "Speed Upgrade" && playerSpeed >= 10) ||
-                        (currentItem.itemName === "Health Upgrade" && playerMaxHealth >= 1000) ||
-                        (currentItem.itemName === "Sword Upgrade" && playerDamage >= 50);
-
-        if (isMaxed) {
-            const priceText = `No Stock`;
-            setGameFont(14);
-            const priceWidth = ctx.measureText(priceText).width + 8;
-
-            ctx.fillStyle = "#ff8980"; // Red background for maxed
-            ctx.fillRect(x + itemSize - priceWidth - 2, y + itemSize - 22, priceWidth + 2, 20);
-
-            ctx.fillStyle = "black";
-            ctx.textAlign = "right";
-            ctx.fillText(priceText, x + itemSize - 4, y + itemSize - 6);
-        } else {
-            const priceText = `${currentItem.itemValue} G`;
-            setGameFont(14);
-            const priceWidth = ctx.measureText(priceText).width + 8;
-
-            ctx.fillStyle = "rgba(218, 165, 32, 0.9)"; // Gold background
-            ctx.fillRect(x + itemSize - priceWidth - 2, y + itemSize - 22, priceWidth + 2, 20);
-
-            ctx.fillStyle = "black";
-            ctx.textAlign = "right";
-            ctx.fillText(priceText, x + itemSize - 4, y + itemSize - 6);
-        }
-
-        // Draw item name below slot
-        ctx.fillStyle = "white";
+        const priceText = String(currentItem.itemValue);
         setGameFont(14);
+        const priceWidth = ctx.measureText(priceText).width + 8;
+        ctx.fillStyle = "#daa520";
+        ctx.fillRect(x + itemSize - priceWidth - 2, y + itemSize - 22, priceWidth + 2, 20);
+        ctx.fillStyle = "black";
+        ctx.textAlign = "right";
+        ctx.fillText(priceText, x + itemSize - 4, y + itemSize - 6);
+        ctx.fillStyle = "white";
         ctx.textAlign = "center";
-
-        if (currentItem.itemName === "Speed Upgrade") {
-            drawGameText(`+ Speed: ${playerSpeed}`, x + itemSize / 2, y + itemSize + 18, itemSize + itemSpacing - 6);
-        } else if (currentItem.itemName === "Sword Upgrade") {
-            drawGameText(`+ Damage: ${playerDamage}`, x + itemSize / 2, y + itemSize + 18, itemSize + itemSpacing - 6);
-        } else if (currentItem.itemName === "Health Upgrade") {
-            drawGameText(`+ Max Health: ${playerMaxHealth}`, x + itemSize / 2, y + itemSize + 18, itemSize + itemSpacing - 6);
-        } else {
-            drawGameText(currentItem.itemName, x + itemSize / 2, y + itemSize + 18, itemSize + itemSpacing - 6);
-        }
-
+        drawGameText(currentItem.itemName, x + itemSize / 2, y + itemSize + 18, itemSize + itemSpacing - 6);
 
         // Store position for click detection
         currentItem.xPosition = x;
@@ -1098,11 +1065,7 @@ export function drawInteractionPrompt(prompt, isMobile) {
     ctx.textBaseline = "middle";
     const width = Math.ceil(ctx.measureText(message).width) + 48;
     const left = Math.round((canvas.width - width) / 2);
-    ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
-    ctx.fillRect(left, 20, width, 54);
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(left, 20, width, 54);
+    drawPanel(left, 20, width, 54);
     ctx.fillStyle = "#FFD700";
     drawGameText(message, canvas.width / 2, 47);
     ctx.restore();
@@ -1110,61 +1073,60 @@ export function drawInteractionPrompt(prompt, isMobile) {
 
 export function drawHUD(player) {
     const padding = 20;
-    const hudWidth = 350;
-    const hudHeight = 140;
-    const barWidth = 280;
-    const barHeight = 30;
+    const hudWidth = 270;
+    const hudHeight = 82;
+    const barWidth = hudWidth - 30;
+    const barHeight = 26;
 
-    // Draw semi-transparent dark background panel (top-left)
-    ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
-    ctx.fillRect(padding, padding, hudWidth, hudHeight);
-
-    // Draw border around panel
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(padding, padding, hudWidth, hudHeight);
-
+    drawPanel(padding, padding, hudWidth, hudHeight);
     // Player name and level
     ctx.fillStyle = "#FFD700"; // Gold color
     setGameFont(24);
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";
-    drawGameText(`${player.username} - Lv.${player.level}`, padding + 15, padding + 30);
+    drawGameText(`${player.username} - Lv.${player.level}`, padding + 15, padding + 31, barWidth);
 
-    // Health bar background
+    //Health bar
     const healthBarX = padding + 15;
-    const healthBarY = padding + 45;
-    ctx.fillStyle = "rgba(50, 50, 50, 0.8)";
+    const healthBarY = padding + 41;
+    const healthPercent = Math.max(0, Math.min(1, player.health / player.maxHealth));
+    const filled = Math.round((barWidth - 6) * healthPercent);
+    ctx.fillStyle = "#160f16";
     ctx.fillRect(healthBarX, healthBarY, barWidth, barHeight);
-
-    // Health bar fill
-    const healthPercent = player.health / player.maxHealth;
-    const healthColor = healthPercent > 0.5 ? "#4CAF50" : healthPercent > 0.25 ? "#FFA500" : "#F44336";
-    ctx.fillStyle = healthColor;
-    ctx.fillRect(healthBarX, healthBarY, barWidth * healthPercent, barHeight);
-
-    // Health bar border
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(healthBarX, healthBarY, barWidth, barHeight);
+    ctx.fillStyle = healthPercent > 0.5 ? "#438451" : healthPercent > 0.25 ? "#cc7029" : "#b43633";
+    ctx.fillRect(healthBarX + 3, healthBarY + 3, filled, barHeight - 6);
+    ctx.fillStyle = "rgba(255,247,187,0.4)";
+    ctx.fillRect(healthBarX + 3, healthBarY + 3, filled, 5);
+    ctx.fillStyle = "rgba(32,11,25,0.35)";
+    ctx.fillRect(healthBarX + 3, healthBarY + barHeight - 8, filled, 5);
 
     // Health text
     ctx.fillStyle = "white";
     setGameFont(16);
     ctx.textAlign = "center";
     ctx.textBaseline = "alphabetic";
-    drawGameText(`HP: ${Math.floor(player.health)}/${player.maxHealth}`, healthBarX + barWidth / 2, healthBarY + 20);
+    drawGameText(`HP: ${Math.floor(player.health)}/${player.maxHealth}`, healthBarX + barWidth / 2, healthBarY + 18);
 
-    // Gold and coordinates
+}
+
+function drawChatInput(x, y, width, height, message) {
+    ctx.save();
+    drawButton(x, y, width, height, "disabled");
+    setGameFont(16, "normal");
     ctx.textAlign = "left";
-    ctx.textBaseline = "alphabetic";
-    setGameFont(18);
-    ctx.fillStyle = "#FFD700";
-    drawGameText(`Gold: ${player.gold}`, padding + 15, padding + 100);
-
+    ctx.textBaseline = "middle";
     ctx.fillStyle = "white";
-    drawGameText(`X: ${player.mapX}`, padding + 15, padding + 120);
-    drawGameText(`Y: ${player.mapY}`, padding + 90, padding + 120);
+    const limit = width - 32;
+    const offset = Math.max(0, ctx.measureText(message).width - limit);
+    ctx.beginPath();
+    ctx.rect(x + 12, y, limit + 4, height);
+    ctx.clip();
+    ctx.fillText(message, x + 12 - offset, y + height / 2);
+    if (Date.now() % 1000 < 500) {
+        ctx.fillStyle = "#ffdf84";
+        ctx.fillRect(x + 14 + Math.min(limit, ctx.measureText(message).width), y + 9, 2, 16);
+    }
+    ctx.restore();
 }
 
 export function drawChatBox(messages, isTyping, currentMessage) {
@@ -1177,54 +1139,24 @@ export function drawChatBox(messages, isTyping, currentMessage) {
     const messagePadding = 10;
     const maxMessages = 10;
 
-    // Draw chat box background
-    ctx.fillStyle = "rgba(0, 0, 0, 0.75)";
-    ctx.fillRect(chatX, chatY, chatWidth, chatHeight);
-
-    // Draw chat box border
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(chatX, chatY, chatWidth, chatHeight);
-
-    // Draw title bar
-    ctx.fillStyle = "rgba(0, 0, 0, 0.9)";
-    ctx.fillRect(chatX, chatY, chatWidth, 30);
-    ctx.strokeRect(chatX, chatY, chatWidth, 30);
-
+    drawPanel(chatX, chatY, chatWidth, chatHeight, "rgba(29,21,25,0.92)");
+    drawButton(chatX, chatY, chatWidth, 30, "active");
+    ctx.textBaseline = "alphabetic";
     // Title text
     ctx.fillStyle = "#FFD700";
     setGameFont(18);
     ctx.textAlign = "left";
-    drawGameText("Chat", chatX + 10, chatY + 20);
+    drawGameText("Chat", chatX + 26, chatY + 20);
 
     // Draw X button in the top-right corner of the title bar
     const closeButtonSize = 24;
     const closeButtonX = chatX + chatWidth - closeButtonSize - 3;
     const closeButtonY = chatY + 3;
 
-    // Draw close button background
-    ctx.fillStyle = "rgba(220, 53, 69, 0.8)";
-    ctx.fillRect(closeButtonX, closeButtonY, closeButtonSize, closeButtonSize);
-
-    // Draw close button border
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.6)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(closeButtonX, closeButtonY, closeButtonSize, closeButtonSize);
-
-    // Draw X
-    ctx.strokeStyle = "white";
-    ctx.lineWidth = 2;
-    const padding = 6;
-    ctx.beginPath();
-    ctx.moveTo(closeButtonX + padding, closeButtonY + padding);
-    ctx.lineTo(closeButtonX + closeButtonSize - padding, closeButtonY + closeButtonSize - padding);
-    ctx.moveTo(closeButtonX + closeButtonSize - padding, closeButtonY + padding);
-    ctx.lineTo(closeButtonX + padding, closeButtonY + closeButtonSize - padding);
-    ctx.stroke();
-
+    drawClose(closeButtonX, closeButtonY, closeButtonSize);
     // Draw messages
     ctx.fillStyle = "white";
-    setGameFont(14);
+    setGameFont(14, "normal");
     const startY = chatY + 45;
     const displayMessages = messages.slice(-maxMessages);
 
@@ -1244,13 +1176,13 @@ export function drawChatBox(messages, isTyping, currentMessage) {
                 }
                 messageText += "...";
             }
-            drawGameText(messageText, chatX + messagePadding, y);
+            ctx.fillText(messageText, chatX + messagePadding, y);
         } else {
             // Regular player messages
             // Draw username in color
             ctx.fillStyle = "#e4aaff";
             const usernameText = `${msg.username}: `;
-            drawGameText(usernameText, chatX + messagePadding, y);
+            ctx.fillText(usernameText, chatX + messagePadding, y);
 
             // Draw message in white
             const usernameWidth = ctx.measureText(usernameText).width;
@@ -1266,7 +1198,7 @@ export function drawChatBox(messages, isTyping, currentMessage) {
                 messageText += "...";
             }
 
-            drawGameText(messageText, chatX + messagePadding + usernameWidth, y);
+            ctx.fillText(messageText, chatX + messagePadding + usernameWidth, y);
         }
     }
 
@@ -1275,36 +1207,7 @@ export function drawChatBox(messages, isTyping, currentMessage) {
         const inputBoxHeight = 35;
         const inputBoxY = chatY + chatHeight + 5;
 
-        // Draw input box background
-        ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
-        ctx.fillRect(chatX, inputBoxY, chatWidth, inputBoxHeight);
-
-        // Draw input box border
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(chatX, inputBoxY, chatWidth, inputBoxHeight);
-
-        // Draw current message being typed
-        ctx.fillStyle = "white";
-        setGameFont(14);
-        ctx.textAlign = "left";
-
-        // Add cursor animation
-        const cursorVisible = Math.floor(Date.now() / 500) % 2 === 0;
-        const displayText = currentMessage + (cursorVisible ? "|" : "");
-
-        // Truncate if too long
-        let finalText = displayText;
-        const maxInputWidth = chatWidth - messagePadding * 2;
-        if (ctx.measureText(finalText).width > maxInputWidth) {
-            // Show end of message if it's too long
-            while (ctx.measureText("..." + finalText).width > maxInputWidth && finalText.length > 0) {
-                finalText = finalText.slice(1);
-            }
-            finalText = "..." + finalText;
-        }
-
-        drawGameText(finalText, chatX + messagePadding, inputBoxY + 22);
+        drawChatInput(chatX, inputBoxY, chatWidth, inputBoxHeight, currentMessage);
     }
 
     // Return close button bounds for click detection
@@ -1319,34 +1222,23 @@ export function drawMobileChatBox(messages, isTyping, currentMessage) {
     const chatWidth = 350; // Match HUD width
     const chatHeight = 200;
     const chatX = 20;
-    const chatY = 270; // 15px below inventory button (175 + 80 + 15)
+    const chatY = 212;
     const lineHeight = 20;
     const messagePadding = 10;
     const maxMessages = 8;
 
-    // Draw chat box background
-    ctx.fillStyle = "rgba(0, 0, 0, 0.75)";
-    ctx.fillRect(chatX, chatY, chatWidth, chatHeight);
-
-    // Draw chat box border
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(chatX, chatY, chatWidth, chatHeight);
-
-    // Draw title bar
-    ctx.fillStyle = "rgba(0, 0, 0, 0.9)";
-    ctx.fillRect(chatX, chatY, chatWidth, 30);
-    ctx.strokeRect(chatX, chatY, chatWidth, 30);
-
+    drawPanel(chatX, chatY, chatWidth, chatHeight, "rgba(29,21,25,0.92)");
+    drawButton(chatX, chatY, chatWidth, 30, "active");
+    ctx.textBaseline = "alphabetic";
     // Title text
     ctx.fillStyle = "#FFD700";
     setGameFont(16);
     ctx.textAlign = "left";
-    drawGameText("Chat", chatX + 10, chatY + 20);
+    drawGameText("Chat", chatX + 26, chatY + 20);
 
     // Draw messages
     ctx.fillStyle = "white";
-    setGameFont(13);
+    setGameFont(13, "normal");
     const startY = chatY + 45;
     const displayMessages = messages.slice(-maxMessages);
 
@@ -1365,12 +1257,12 @@ export function drawMobileChatBox(messages, isTyping, currentMessage) {
                 }
                 messageText += "...";
             }
-            drawGameText(messageText, chatX + messagePadding, y);
+            ctx.fillText(messageText, chatX + messagePadding, y);
         } else {
             // Regular player messages
             ctx.fillStyle = "#e4aaff";
             const usernameText = `${msg.username}: `;
-            drawGameText(usernameText, chatX + messagePadding, y);
+            ctx.fillText(usernameText, chatX + messagePadding, y);
 
             const usernameWidth = ctx.measureText(usernameText).width;
             ctx.fillStyle = "white";
@@ -1384,7 +1276,7 @@ export function drawMobileChatBox(messages, isTyping, currentMessage) {
                 messageText += "...";
             }
 
-            drawGameText(messageText, chatX + messagePadding + usernameWidth, y);
+            ctx.fillText(messageText, chatX + messagePadding + usernameWidth, y);
         }
     }
 
@@ -1393,35 +1285,7 @@ export function drawMobileChatBox(messages, isTyping, currentMessage) {
         const inputBoxHeight = 35;
         const inputBoxY = chatY + chatHeight + 5;
 
-        // Draw input box background
-        ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
-        ctx.fillRect(chatX, inputBoxY, chatWidth, inputBoxHeight);
-
-        // Draw input box border
-        ctx.strokeStyle = "rgba(100, 200, 100, 0.8)";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(chatX, inputBoxY, chatWidth, inputBoxHeight);
-
-        // Draw current message being typed
-        ctx.fillStyle = "white";
-        setGameFont(13);
-        ctx.textAlign = "left";
-
-        // Add cursor animation
-        const cursorVisible = Math.floor(Date.now() / 500) % 2 === 0;
-        const displayText = currentMessage + (cursorVisible ? "|" : "");
-
-        // Truncate if too long
-        let finalText = displayText;
-        const maxInputWidth = chatWidth - messagePadding * 2;
-        if (ctx.measureText(finalText).width > maxInputWidth) {
-            while (ctx.measureText("..." + finalText).width > maxInputWidth && finalText.length > 0) {
-                finalText = finalText.slice(1);
-            }
-            finalText = "..." + finalText;
-        }
-
-        drawGameText(finalText, chatX + messagePadding, inputBoxY + 22);
+        drawChatInput(chatX, inputBoxY, chatWidth, inputBoxHeight, currentMessage);
     }
 
     // Return chat box bounds for click detection
@@ -1595,14 +1459,7 @@ export function drawChatToggleButton() {
     const buttonX = 20;
     const buttonY = canvas.height - buttonSize - 20;
 
-    // Draw button background (matching HUD style)
-    ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
-    ctx.fillRect(buttonX, buttonY, buttonSize, buttonSize);
-
-    // Draw button border
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(buttonX, buttonY, buttonSize, buttonSize);
+    drawButton(buttonX, buttonY, buttonSize, buttonSize);
 
     // Draw three dots
     ctx.fillStyle = "#FFD700"; // Gold color like HUD
@@ -1673,11 +1530,7 @@ function drawWorldClock(worldTime, x, y, width) {
     const time = String(hour).padStart(2, "0") + ":" + String(minute).padStart(2, "0");
 
     ctx.save();
-    ctx.fillStyle = "rgba(0, 0, 0, 0.82)";
-    ctx.fillRect(x, y, width, 36);
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(x, y, width, 36);
+    drawButton(x, y, width, 36, "disabled");
     ctx.textBaseline = "middle";
     setGameFont(18);
     ctx.textAlign = "left";
@@ -1698,14 +1551,7 @@ export function drawMinimap(player, mapImage, isVisible, isMobile, worldTime) {
         const buttonX = canvas.width - buttonSize - hudPadding;
         const buttonY = hudPadding;
 
-        // Draw button background (matching HUD style)
-        ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
-        ctx.fillRect(buttonX, buttonY, buttonSize, buttonSize);
-
-        // Draw button border
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(buttonX, buttonY, buttonSize, buttonSize);
+        drawButton(buttonX, buttonY, buttonSize, buttonSize);
 
         // Draw "M" for map
         ctx.fillStyle = "#FFD700";
@@ -1732,24 +1578,14 @@ export function drawMinimap(player, mapImage, isVisible, isMobile, worldTime) {
     // Adjust minimapY so the top of the panel (including title bar) aligns with HUD
     const minimapY = hudPadding + titleBarHeight + 5; // +5 for the border offset
 
-    // Draw minimap background (panel starts at hudPadding)
-    ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
-    ctx.fillRect(minimapX - 5, hudPadding, minimapWidth + 10, minimapHeight + 40);
-
-    // Draw minimap border
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(minimapX - 5, hudPadding, minimapWidth + 10, minimapHeight + 40);
-
-    // Draw title bar
-    ctx.fillStyle = "rgba(0, 0, 0, 0.9)";
-    ctx.fillRect(minimapX - 5, hudPadding, minimapWidth + 10, titleBarHeight);
-
+    drawPanel(minimapX - 8, hudPadding, minimapWidth + 16, minimapHeight + 44);
+    drawButton(minimapX - 8, hudPadding, minimapWidth + 16, titleBarHeight, "active");
+    ctx.textBaseline = "alphabetic";
     // Title text
     ctx.fillStyle = "#FFD700";
     setGameFont(18);
     ctx.textAlign = "left";
-    drawGameText("Map", minimapX, hudPadding + 20);
+    drawGameText("Map", minimapX + 20, hudPadding + 20);
 
     // Draw close button (only on desktop)
     let closeButtonSize = 24;
@@ -1757,23 +1593,7 @@ export function drawMinimap(player, mapImage, isVisible, isMobile, worldTime) {
     let closeButtonY = hudPadding + 3;
 
     if (!isMobile) {
-        ctx.fillStyle = "rgba(220, 53, 69, 0.8)";
-        ctx.fillRect(closeButtonX, closeButtonY, closeButtonSize, closeButtonSize);
-
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.6)";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(closeButtonX, closeButtonY, closeButtonSize, closeButtonSize);
-
-        // Draw X
-        ctx.strokeStyle = "white";
-        ctx.lineWidth = 2;
-        const padding = 6;
-        ctx.beginPath();
-        ctx.moveTo(closeButtonX + padding, closeButtonY + padding);
-        ctx.lineTo(closeButtonX + closeButtonSize - padding, closeButtonY + closeButtonSize - padding);
-        ctx.moveTo(closeButtonX + closeButtonSize - padding, closeButtonY + padding);
-        ctx.lineTo(closeButtonX + padding, closeButtonY + closeButtonSize - padding);
-        ctx.stroke();
+        drawClose(closeButtonX, closeButtonY, closeButtonSize);
     } else {
         // On mobile, set close button coords to invalid so they can't be clicked
         closeButtonX = -100;
@@ -1815,7 +1635,20 @@ export function drawMinimap(player, mapImage, isVisible, isMobile, worldTime) {
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    drawWorldClock(worldTime, minimapX - 5, minimapY + minimapHeight + 5, minimapWidth + 10);
+    const infoX = minimapX - 8;
+    const infoY = minimapY + minimapHeight + 7;
+    const infoWidth = minimapWidth + 16;
+    ctx.save();
+    drawButton(infoX, infoY, infoWidth, 32, "disabled");
+    ctx.textBaseline = "middle";
+    setGameFont(18);
+    ctx.fillStyle = "#ffe4a4";
+    ctx.textAlign = "left";
+    drawGameText("X: " + player.mapX, infoX + 14, infoY + 16);
+    ctx.textAlign = "right";
+    drawGameText("Y: " + player.mapY, infoX + infoWidth - 14, infoY + 16);
+    ctx.restore();
+    drawWorldClock(worldTime, infoX, infoY + 32, infoWidth);
 
     return {
         closeButtonX,
@@ -1861,7 +1694,7 @@ export function drawPickupNotifications(notifications) {
         // Determine background color based on item type
         let backgroundColor;
         if (notif.itemName === "Gold") {
-            backgroundColor = `rgba(218, 165, 32, ${opacity * 0.85})`; // Golden color
+            backgroundColor = "rgba(218, 165, 32, " + opacity * 0.85 + ")";
         } else if (notif.itemName === "Health") {
             backgroundColor = `rgba(220, 20, 60, ${opacity * 0.85})`; // Red color
         } else {

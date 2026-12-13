@@ -1,5 +1,12 @@
 //Biome difficulty increases from Forest to Desert to Plains to Snow
 
+function enemyDrops(goldChance, goldRolls, heartChance, heartRolls) {
+    return [
+        { name: "Gold", chance: goldChance, roll: goldRolls, amount: 10 },
+        { name: "Heart", chance: heartChance, roll: heartRolls, health: 10 }
+    ];
+}
+
 export const enemySpawns = {
     //GHOSTS - Snow Biome (Hardest)
     GHOST: {
@@ -14,22 +21,7 @@ export const enemySpawns = {
             attackInterval: 900,
             knockbackDistance: 96,
             name: "Ghost",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 60,
-                    roll: 3,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 40,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(60, 3, 40, 2)
         }
     },
 
@@ -45,22 +37,7 @@ export const enemySpawns = {
             attackInterval: 800,
             knockbackDistance: 96,
             name: "Shadow Ghost",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 65,
-                    roll: 3,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 35,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(60, 3, 40, 2)
         }
     },
 
@@ -76,22 +53,7 @@ export const enemySpawns = {
             attackInterval: 780,
             knockbackDistance: 96,
             name: "Night Ghost",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 62,
-                    roll: 3,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 38,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(60, 3, 40, 2)
         }
     },
 
@@ -108,22 +70,7 @@ export const enemySpawns = {
             attackInterval: 900,
             knockbackDistance: 96,
             name: "Goblin",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 30,
-                    roll: 1,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 50,
-                    roll: 1,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(38, 2, 46, 2)
         }
     },
 
@@ -139,22 +86,7 @@ export const enemySpawns = {
             attackInterval: 1040,
             knockbackDistance: 96,
             name: "Sand Goblin",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 50,
-                    roll: 2,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 40,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(45, 2, 44, 2)
         }
     },
 
@@ -170,22 +102,7 @@ export const enemySpawns = {
             attackInterval: 820,
             knockbackDistance: 96,
             name: "Snow Goblin",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 58,
-                    roll: 3,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 38,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(60, 3, 40, 2)
         }
     },
 
@@ -202,22 +119,7 @@ export const enemySpawns = {
             attackInterval: 1600,
             knockbackDistance: 96,
             name: "Night Golem",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 55,
-                    roll: 3,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 45,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(52, 3, 42, 2)
         }
     },
 
@@ -233,22 +135,7 @@ export const enemySpawns = {
             attackInterval: 1800,
             knockbackDistance: 96,
             name: "Sand Golem",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 65,
-                    roll: 4,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 40,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(45, 2, 44, 2)
         }
     },
 
@@ -264,22 +151,7 @@ export const enemySpawns = {
             attackInterval: 1500,
             knockbackDistance: 96,
             name: "Snow Golem",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 75,
-                    roll: 5,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 35,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(60, 3, 40, 2)
         }
     },
 
@@ -296,22 +168,7 @@ export const enemySpawns = {
             attackInterval: 1260,
             knockbackDistance: 96,
             name: "Orc",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 35,
-                    roll: 2,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 48,
-                    roll: 1,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(38, 2, 46, 2)
         }
     },
 
@@ -327,22 +184,7 @@ export const enemySpawns = {
             attackInterval: 1040,
             knockbackDistance: 96,
             name: "Blue Orc",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 60,
-                    roll: 3,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 38,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(60, 3, 40, 2)
         }
     },
 
@@ -358,22 +200,7 @@ export const enemySpawns = {
             attackInterval: 1140,
             knockbackDistance: 96,
             name: "Orc Warrior",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 63,
-                    roll: 3,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 36,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(60, 3, 40, 2)
         }
     },
 
@@ -390,22 +217,7 @@ export const enemySpawns = {
             attackInterval: 1140,
             knockbackDistance: 96,
             name: "Skeleton",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 32,
-                    roll: 2,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 48,
-                    roll: 1,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(38, 2, 46, 2)
         }
     },
 
@@ -421,22 +233,7 @@ export const enemySpawns = {
             attackInterval: 1040,
             knockbackDistance: 96,
             name: "Skeleton Warrior",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 45,
-                    roll: 2,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 42,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(52, 3, 42, 2)
         }
     },
 
@@ -452,22 +249,7 @@ export const enemySpawns = {
             attackInterval: 1160,
             knockbackDistance: 96,
             name: "Golden Skeleton",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 70,
-                    roll: 4,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 35,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(45, 2, 44, 2)
         }
     },
 
@@ -484,22 +266,7 @@ export const enemySpawns = {
             attackInterval: 980,
             knockbackDistance: 96,
             name: "Crystal Slime",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 40,
-                    roll: 2,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 45,
-                    roll: 1,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(52, 3, 42, 2)
         }
     },
 
@@ -515,22 +282,7 @@ export const enemySpawns = {
             attackInterval: 940,
             knockbackDistance: 96,
             name: "Green Slime",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 42,
-                    roll: 2,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 44,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(52, 3, 42, 2)
         }
     },
 
@@ -546,22 +298,7 @@ export const enemySpawns = {
             attackInterval: 840,
             knockbackDistance: 96,
             name: "Ghost Slime",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 43,
-                    roll: 2,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 43,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(52, 3, 42, 2)
         }
     },
 
@@ -577,22 +314,7 @@ export const enemySpawns = {
             attackInterval: 880,
             knockbackDistance: 96,
             name: "Electric Slime",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 52,
-                    roll: 2,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 40,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(45, 2, 44, 2)
         }
     },
 
@@ -608,22 +330,7 @@ export const enemySpawns = {
             attackInterval: 1280,
             knockbackDistance: 96,
             name: "Fire Slime",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 53,
-                    roll: 2,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 39,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(45, 2, 44, 2)
         }
     },
 
@@ -639,22 +346,7 @@ export const enemySpawns = {
             attackInterval: 1060,
             knockbackDistance: 96,
             name: "Hell Slime",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 55,
-                    roll: 3,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 38,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(45, 2, 44, 2)
         }
     },
 
@@ -670,22 +362,7 @@ export const enemySpawns = {
             attackInterval: 1400,
             knockbackDistance: 96,
             name: "Lava Slime",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 56,
-                    roll: 3,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 37,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(45, 2, 44, 2)
         }
     },
 
@@ -701,22 +378,7 @@ export const enemySpawns = {
             attackInterval: 940,
             knockbackDistance: 96,
             name: "Ice Slime",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 62,
-                    roll: 3,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 36,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(60, 3, 40, 2)
         }
     },
 
@@ -733,22 +395,7 @@ export const enemySpawns = {
             attackInterval: 1500,
             knockbackDistance: 96,
             name: "Zombie",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 28,
-                    roll: 1,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 52,
-                    roll: 1,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(38, 2, 46, 2)
         }
     },
 
@@ -764,22 +411,7 @@ export const enemySpawns = {
             attackInterval: 1200,
             knockbackDistance: 96,
             name: "Night Zombie",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 36,
-                    roll: 2,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 47,
-                    roll: 1,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(38, 2, 46, 2)
         }
     },
 
@@ -795,22 +427,7 @@ export const enemySpawns = {
             attackInterval: 1400,
             knockbackDistance: 96,
             name: "Viking Zombie",
-            possibleDrops: [
-                {
-                    name: "Gold",
-                    chance: 38,
-                    roll: 2,
-
-                    amount: 10
-                },
-                {
-                    name: "Heart",
-                    chance: 46,
-                    roll: 2,
-
-                    health: 10
-                }
-            ]
+            possibleDrops: enemyDrops(38, 2, 46, 2)
         }
     },
 }

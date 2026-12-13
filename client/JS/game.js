@@ -1,6 +1,7 @@
-import { DEFAULT_EQUIPMENT, loadImages, sprites, playerImages, boatSprite } from "./images.js";
+import { drawButton, drawClose } from "./ui.js";
+import { equipmentSlots, DEFAULT_EQUIPMENT, loadImages, sprites, playerImages, boatSprite } from "./images.js";
 import {
-	setGameFont, drawGameText, drawControls, drawArmourTooltip, drawCrafting, applyCameraZoom, drawDamageNumbers, drawMap, drawPlayer, drawPlayerNames, drawEnemy, drawDrop, drawObject, drawInventory, drawDraggedItem, isNearby,
+	setGameFont, drawGameText, drawControls, drawArmourTooltip, drawCrafting, applyCameraZoom, drawDamageNumbers, drawMap, drawPlayer, drawPlayerNames, drawEnemy, drawDrop, drawObject, menuCloseButton, drawInventory, drawDraggedItem, isNearby,
 	drawInteractionPrompt, drawHUD, drawShopInventory, drawChatBox, drawPickupNotifications, drawChatToggleButton,
 	getWorldTime, drawWorldLighting, drawMinimap, drawMobileChatBox, drawMobileKeyboard
 } from "./functions.js"
@@ -13,11 +14,19 @@ export function startGame({ userId, token }) {
 	//const socket = new WebSocket("wss://ws.zombieisland.online/"); //Prod server
 	const socket = new WebSocket("ws://localhost:8080"); //Local server
 
+	const armourKey = "armour:" + userId;
 	socket.onopen = () => {
+		let armour = {};
+		try {
+			armour = JSON.parse(localStorage.getItem(armourKey) || "{}");
+		} catch {
+			armour = {};
+		}
 		console.log("Connected to server");
 
 		socket.send(JSON.stringify({
 			type: "auth",
+			armour,
 			token
 		}));
 	};
@@ -47,7 +56,7 @@ export function startGame({ userId, token }) {
 		if (e.button === 0) {
 			mouseLeftX = (e.clientX - rect.left) * scaleX;
 			mouseLeftY = (e.clientY - rect.top) * scaleY;
-			if (handleCraftingInput(e)) return;
+			if (closeMenuAt(e) || handleCraftingInput(e)) return;
 			if (!beginItemDrag(e, "mouse")) mouseLeftClicked = true;
 		}
 	});
@@ -65,7 +74,7 @@ export function startGame({ userId, token }) {
 		e.preventDefault();
 		for (let i = 0; i < e.changedTouches.length; i++) {
 			const touch = e.changedTouches[i];
-			if (handleCraftingInput(touch) || beginItemDrag(touch, touch.identifier)) continue;
+			if (closeMenuAt(touch) || handleCraftingInput(touch) || beginItemDrag(touch, touch.identifier)) continue;
 			const touchX = (touch.clientX - rect.left) * scaleX;
 			const touchY = (touch.clientY - rect.top) * scaleY;
 
@@ -104,33 +113,9 @@ export function startGame({ userId, token }) {
 					    touchEndY >= keyData.y && touchEndY <= keyData.y + keyData.height) {
 
 						if (keyData.key === 'Close') {
-							// Close keyboard
-							mobileKeyboardVisible = false;
-							isTyping = false;
-							socket.send(JSON.stringify({
-								type: "typing",
-								isTyping: false,
-								playerID: userId
-							}));
+							setTyping(false);
 						} else if (keyData.key === 'Enter') {
-							// Send message
-							if (inputString.trim()) {
-								socket.send(JSON.stringify({
-									type: "keydown",
-									dir: "message",
-									pressed: true,
-									playerID: userId,
-									message: inputString
-								}));
-							}
-							inputString = "";
-							mobileKeyboardVisible = false;
-							isTyping = false;
-							socket.send(JSON.stringify({
-								type: "typing",
-								isTyping: false,
-								playerID: userId
-							}));
+							sendChat();
 						} else if (keyData.key === 'Backspace') {
 							// Remove last character
 							inputString = inputString.slice(0, -1);
@@ -157,14 +142,7 @@ export function startGame({ userId, token }) {
 			if (isMobile && !mobileKeyboardVisible && chatBoxBounds && isTap) {
 				if (touchEndX >= chatBoxBounds.chatX && touchEndX <= chatBoxBounds.chatX + chatBoxBounds.chatWidth &&
 				    touchEndY >= chatBoxBounds.chatY && touchEndY <= chatBoxBounds.chatY + chatBoxBounds.chatHeight) {
-					mobileKeyboardVisible = true;
-					isTyping = true;
-					inputString = "";
-					socket.send(JSON.stringify({
-						type: "typing",
-						isTyping: true,
-						playerID: userId
-					}));
+					setTyping(true);
 					activeTouches.delete(touch.identifier);
 					touchStartTimes.delete(touch.identifier);
 					touchStartPositions.delete(touch.identifier);
@@ -182,22 +160,14 @@ export function startGame({ userId, token }) {
 							if (touchEndX >= currentItem.xPosition && touchEndX <= currentItem.xPosition + 80 &&
 							    touchEndY >= currentItem.yPosition && touchEndY <= currentItem.yPosition + 80) {
 
-									// Check if upgrade is already maxed before sending request
-									const player = players[playerId];
-									const isMaxed = (currentItem.itemName === "Speed Upgrade" && player.speed >= 10) ||
-									                (currentItem.itemName === "Health Upgrade" && player.maxHealth >= 1000) ||
-									                (currentItem.itemName === "Sword Upgrade" && player.damage >= 50);
-
-									if (!isMaxed) {
-										socket.send(JSON.stringify({
-											type: "keydown",
-											dir: "buyItem",
-											pressed: true,
-											playerID: userId,
-											item: currentItem.itemName
-										}));
-										lastShopPurchaseTime = now;
-									}
+									socket.send(JSON.stringify({
+										type: "keydown",
+										dir: "buyItem",
+										pressed: true,
+										playerID: userId,
+										item: currentItem.itemName
+									}));
+									lastShopPurchaseTime = now;
 									break;
 							}
 						}
@@ -209,6 +179,7 @@ export function startGame({ userId, token }) {
 					if (now - lastShopPurchaseTime >= SHOP_PURCHASE_COOLDOWN) {
 						for (const item in inventory) {
 							const currentItem = inventory[item];
+							if (item === shopCurrency || !currentItem.itemAmount) continue;
 							if (touchEndX >= currentItem.xPosition && touchEndX <= currentItem.xPosition + 80 &&
 							    touchEndY >= currentItem.yPosition && touchEndY <= currentItem.yPosition + 80) {
 								socket.send(JSON.stringify({
@@ -257,7 +228,9 @@ export function startGame({ userId, token }) {
 	let inInventory = false;
 	let crafting = null;
 	let armourRecipes = [];
+	const gear = equipmentSlots.map(slot => ({ ...slot, equipped: true, stack: null }));
 	let hover = null;
+	let returnSlot = null;
 
 	function handleCraftingInput(event) {
 		if (!crafting) return false;
@@ -281,6 +254,7 @@ export function startGame({ userId, token }) {
 
 	let shopInventory = {};
 	let shopName = "";
+	let shopCurrency = null;
 	let shopPosition = null; // Store shop position when opened
 	let inventory = {};
 	const STACK_SIZE = 99;
@@ -300,26 +274,45 @@ export function startGame({ userId, token }) {
 				if (stack.index > dropped.index) stack.index--;
 			}
 			const total = next[stack.itemName]?.itemAmount ?? 0;
-			stack.itemAmount = Math.min(STACK_SIZE, total - stack.index * STACK_SIZE);
+			stack.itemAmount = stack.itemName === shopCurrency ? total : Math.min(STACK_SIZE, total - stack.index * STACK_SIZE);
 			if (stack.itemAmount <= 0) slot.stack = null;
 		}
 		if (drag && !drag.source.stack) drag = null;
 
 		for (const { itemName, itemAmount } of Object.values(next)) {
-			for (let index = 0; index * STACK_SIZE < itemAmount; index++) {
+			if (itemAmount <= 0) continue;
+			const size = itemName === shopCurrency ? itemAmount : STACK_SIZE;
+			for (let index = 0; index * size < itemAmount; index++) {
 				if (slots.some(slot => slot.stack?.itemName === itemName && slot.stack.index === index)) continue;
-				const empty = slots.find(slot => !slot.stack);
+				const preferred = returnSlot?.item === itemName && !returnSlot.slot.stack;
+				const empty = preferred ? returnSlot.slot : slots.find(slot => !slot.stack);
 				if (!empty) return;
-				empty.stack = { itemName, index, itemAmount: Math.min(STACK_SIZE, itemAmount - index * STACK_SIZE) };
+				empty.stack = { itemName, index, itemAmount: Math.min(size, itemAmount - index * size) };
 			}
 		}
+	}
+
+	function closeMenuAt(event) {
+		if ((!inInventory && !inShopInventory && !inSellInventory) || mobileKeyboardVisible) return false;
+		const { x, y } = itemPointer(event);
+		const button = menuCloseButton();
+		if (x < button.x || x >= button.x + button.size || y < button.y || y >= button.y + button.size) return false;
+		inInventory = false;
+		inShopInventory = false;
+		inSellInventory = false;
+		shopPosition = null;
+		shopInventory = {};
+		drag = null;
+		hover = null;
+		mouseLeftClicked = false;
+		return true;
 	}
 
 	function itemPointer(event) {
 		const bounds = canvas.getBoundingClientRect();
 		const x = (event.clientX - bounds.left) * canvas.width / bounds.width;
 		const y = (event.clientY - bounds.top) * canvas.height / bounds.height;
-		const target = slots.find(slot => x >= slot.x && x < slot.x + 80 && y >= slot.y && y < slot.y + 80);
+		const target = [...slots, ...gear].find(slot => x >= slot.x && x < slot.x + 80 && y >= slot.y && y < slot.y + 80);
 		return { x, y, target };
 	}
 
@@ -327,14 +320,14 @@ export function startGame({ userId, token }) {
 		if (!inInventory || inShopInventory || inSellInventory || mobileKeyboardVisible || drag) return false;
 		const { x, y, target } = itemPointer(event);
 		if (!target?.stack) return false;
-		drag = { id, source: target, startX: x, startY: y, time: Date.now(), active: false };
+		drag = { id, source: target, startX: x, startY: y, clientX: event.clientX, clientY: event.clientY, time: Date.now(), active: false };
 		return true;
 	}
 
 	function moveItemDrag(event, id) {
 		if (drag?.id !== id) return false;
 		Object.assign(drag, itemPointer(event));
-		if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) > (id === "mouse" ? 6 : 20)) {
+		if (Math.hypot(event.clientX - drag.clientX, event.clientY - drag.clientY) > (id === "mouse" ? 6 : 10)) {
 			drag.active = true;
 		}
 		return true;
@@ -345,6 +338,23 @@ export function startGame({ userId, token }) {
 		const { source, target, active, startX, startY, time, x, y } = drag;
 		drag = null;
 		if (!inInventory) return true;
+		const item = source.stack.itemName;
+		const recipe = armourRecipes.find(entry => entry.name === item);
+		if (source.equipped) {
+			if ((!active && source === target) || (target && !target.equipped && !target.stack)) {
+				const total = inventory[item]?.itemAmount ?? 0;
+				if (total % STACK_SIZE === 0 && !slots.some(slot => !slot.stack)) return true;
+				returnSlot = active ? { item, slot: target } : null;
+				socket.send(JSON.stringify({ type: "keydown", dir: "unequip", pressed: true, item }));
+			}
+			return true;
+		}
+		if (target?.equipped) {
+			if (recipe && target.layer === recipe.slot) {
+				socket.send(JSON.stringify({ type: "keydown", dir: "equip", pressed: true, item }));
+			}
+			return true;
+		}
 		if (!target) {
 			const outside = Math.abs(x - canvas.width / 2) > 480 || Math.abs(y - canvas.height / 2) > 300;
 			if (active && outside) {
@@ -366,7 +376,7 @@ export function startGame({ userId, token }) {
 				: Date.now() - time > 500;
 			socket.send(JSON.stringify({
 				type: "keydown",
-				dir: drop ? "deleteItem" : "consumeItem",
+				dir: drop ? "deleteItem" : recipe ? "equip" : "consumeItem",
 				pressed: true,
 				playerID: userId,
 				item: source.stack.itemName
@@ -383,7 +393,14 @@ export function startGame({ userId, token }) {
 	window.addEventListener("mouseup", event => {
 		if (event.button === 0) finishItemDrag(event, "mouse");
 	});
-	window.addEventListener("blur", () => { drag = null; hover = null; });
+	window.addEventListener("blur", () => {
+		drag = null;
+		hover = null;
+		if (isTyping) publishTyping(false);
+	});
+	window.addEventListener("focus", () => {
+		if (isTyping) publishTyping(true);
+	});
 	canvas.addEventListener("touchcancel", event => {
 		for (const touch of event.changedTouches) {
 			if (drag?.id === touch.identifier) drag = null;
@@ -440,9 +457,29 @@ export function startGame({ userId, token }) {
 	let cleanupCounter = 0;
 	const CLEANUP_FREQUENCY = 60; //Clean up dead entities every 60 frames
 
+	function applyArmour(player, armour) {
+		player.armour = armour;
+		player.armourColours = {};
+		for (const recipe of armourRecipes) {
+			if (armour[recipe.slot] === recipe.name) player.armourColours[recipe.slot] = recipe.hex;
+		}
+		if (player.id !== playerId) return;
+		for (const slot of gear) {
+			const itemName = armour[slot.layer];
+			slot.stack = itemName ? { itemName, itemAmount: 1 } : null;
+		}
+		try {
+			localStorage.setItem(armourKey, JSON.stringify(armour));
+		} catch {
+			//Storage is optional
+		}
+	}
+
 	function createPlayer(data) {
 		const equipment = { ...DEFAULT_EQUIPMENT, ...data.equipment };
-		return { ...data, equipment };
+		const player = { ...data, equipment };
+		applyArmour(player, data.armour ?? {});
+		return player;
 	}
 
 	function ensurePlayerDefaults(player) {
@@ -543,6 +580,7 @@ export function startGame({ userId, token }) {
 		if ("init" === msg.type) { //Initial game setup
 			playerId = msg.id;
 			armourRecipes = msg.armourRecipes ?? [];
+			shopCurrency = msg.shopCurrency;
 			attackCooldown = msg.attackCooldown ?? attackCooldown;
 			if (msg.serverTime !== undefined) serverTimeOffset = msg.serverTime - Date.now();
 			if (msg.player) {
@@ -601,20 +639,7 @@ export function startGame({ userId, token }) {
 
 			//Only update if player is nearby OR it's the current player
 			if (msg.id === playerId || isNearby([players[playerId].mapX, players[playerId].mapY], [msg.mapX, msg.mapY])) {
-				// Track gold and health changes for current player
 				if (msg.id === playerId) {
-					// Track gold changes
-					if (msg.gold !== undefined && player.gold !== undefined) {
-						const goldDiff = msg.gold - player.gold;
-						if (goldDiff > 0) {
-							pickupNotifications.push({
-								itemName: "Gold",
-								amount: goldDiff,
-								timestamp: Date.now()
-							});
-						}
-					}
-
 					// Track health changes (gains only)
 					if (msg.health !== undefined && player.health !== undefined) {
 						const healthDiff = Number(msg.health) - player.health;
@@ -630,6 +655,8 @@ export function startGame({ userId, token }) {
 
 				if (msg.health !== undefined) player.health = Number(msg.health);
 				if (msg.maxHealth !== undefined) player.maxHealth = msg.maxHealth;
+				if (msg.baseMaxHealth !== undefined) player.baseMaxHealth = msg.baseMaxHealth;
+				if (msg.armour) applyArmour(player, msg.armour);
 				if (msg.mapX !== undefined) player.mapX = Number(msg.mapX);
 				if (msg.mapY !== undefined) player.mapY = Number(msg.mapY);
 				if (msg.action === "walk" || msg.action === "idle") player.isMoving = msg.action === "walk";
@@ -639,7 +666,6 @@ export function startGame({ userId, token }) {
 				if (msg.targetY !== undefined) player.targetY = Number(msg.targetY);
 				if (msg.username !== undefined) player.username = msg.username;
 				if (msg.level !== undefined) player.level = msg.level;
-				if (msg.gold !== undefined) player.gold = msg.gold;
 				if (msg.speed !== undefined) player.speed = msg.speed;
 				if (msg.damage !== undefined) player.damage = msg.damage;
 				if (msg.hit) player.lastHitTime = performance.now();
@@ -689,6 +715,7 @@ export function startGame({ userId, token }) {
 					if (msg.inventory) {
 						// Detect new items for pickup notifications
 						for (const itemName in msg.inventory) {
+							if (msg.armour) break;
 							const newItem = msg.inventory[itemName];
 							const oldItem = inventory[itemName];
 
@@ -710,6 +737,7 @@ export function startGame({ userId, token }) {
 							}
 						}
 						updateInventory(msg.inventory, msg.droppedStack);
+						if (msg.armour) returnSlot = null;
 					}
 				}
 
@@ -873,6 +901,31 @@ export function startGame({ userId, token }) {
 	let isTyping = false;
 	let inputString = "";
 
+	function setTyping(active) {
+		if (isTyping === active) return;
+		isTyping = active;
+		if (active) chatBoxVisible = true;
+		mobileKeyboardVisible = active && isMobile;
+		inputString = "";
+		publishTyping(active);
+	}
+
+	function publishTyping(active) {
+		if (players[playerId]) players[playerId].isTyping = active;
+		if (socket.readyState === WebSocket.OPEN) {
+			socket.send(JSON.stringify({ type: "typing", isTyping: active }));
+		}
+	}
+
+	function sendChat() {
+		if (inputString.trim()) {
+			socket.send(JSON.stringify({
+				type: "keydown", dir: "message", pressed: true, playerID: userId, message: inputString
+			}));
+		}
+		setTyping(false);
+	}
+
 	let interactKeyBlocked = false; // Flag to prevent E from reopening shop
 
 	// Detect if on mobile device (force mobile for testing or use device detection)
@@ -924,43 +977,12 @@ export function startGame({ userId, token }) {
 		}
 
 		if (!isTyping && (e.key === "t" || e.key === "T")) {
-			chatBoxVisible = true; // Open chat when starting to type
-			isTyping = true;
-			inputString = "";
-
-			// On mobile, focus the hidden input to show keyboard
-			if (isMobile && mobileChatInput) {
-				mobileChatInput.value = inputString;
-				mobileChatInput.focus();
-			}
-
-			socket.send(JSON.stringify({
-				type: "typing",
-				isTyping: true,
-				playerID: userId
-			}));
+			setTyping(true);
 		} else if (isTyping) {
-			if ("Enter" === e.key) {
-				isTyping = false;
-				socket.send(JSON.stringify({
-					type: "keydown",
-					dir: "message",
-					pressed: true,
-					playerID: userId,
-					message: inputString
-				}));
-				socket.send(JSON.stringify({
-					type: "typing",
-					isTyping: false,
-					playerID: userId
-				}));
-			} else if ("Escape" === e.key) {
-				isTyping = false;
-				socket.send(JSON.stringify({
-					type: "typing",
-					isTyping: false,
-					playerID: userId
-				}));
+			if (e.key === "Enter") {
+				sendChat();
+			} else if (e.key === "Escape") {
+				setTyping(false);
 			} else if (1 === e.key.length) {
 				inputString += e.key;
 			} else if ("Backspace" === e.key) {
@@ -1404,11 +1426,11 @@ export function startGame({ userId, token }) {
 		if (crafting) crafting.buttons = drawCrafting(crafting, inventory, hover);
 		if (!inInventory) drag = null;
 		if (inInventory) {
-			drawInventory(inventory, "Inventory", slots, drag);
+			drawInventory(inventory, "Inventory", slots, drag, gear);
 		} else if (inSellInventory) {
-			drawInventory(inventory, "Sell Items");
+			drawInventory(inventory, "Sell Items", slots, drag, gear, shopCurrency);
 		} else if (inShopInventory) {
-			drawShopInventory(shopInventory, players[playerId].speed, players[playerId].damage, players[playerId].maxHealth, shopName);
+			drawShopInventory(shopInventory, shopName, shopCurrency, inventory[shopCurrency]?.itemAmount ?? 0);
 		}
 
 		drawHUD(currentPlayer);
@@ -1460,7 +1482,7 @@ export function startGame({ userId, token }) {
 			const interactButton = { x: canvas.width - edgeMargin - buttonSize, y: canvas.height - edgeMargin - buttonSize };
 
 			// Inventory button (top left, below HUD which is ~120px tall)
-			const inventoryButton = { x: edgeMargin, y: 175 };
+			const inventoryButton = { x: edgeMargin, y: 117 };
 
 			const mobileButtons = {
 				up: { ...upButton, width: buttonSize, height: buttonSize, key: "up", direction: "up", action: "walk" },
@@ -1568,33 +1590,28 @@ export function startGame({ userId, token }) {
 			}
 
 			// Draw mobile buttons (hide controls/attack/interact when keyboard is visible)
-			const drawMobileButton = (btn, label, color = "rgba(255, 255, 255, 0.3)", btnName, width = buttonSize, height = buttonSize) => {
-				const isTouched = touchedButtons.has(btnName);
-				ctx.fillStyle = isTouched ? "rgba(255, 255, 255, 0.6)" : color;
-				ctx.fillRect(btn.x, btn.y, width, height);
-				ctx.strokeStyle = "rgba(255, 255, 255, 0.8)";
-				ctx.lineWidth = 2;
-				ctx.strokeRect(btn.x, btn.y, width, height);
-				ctx.fillStyle = "white";
-				setGameFont(20);
+			function drawMobileButton(btn, label, name, style = "normal") {
+				const pressed = touchedButtons.has(name) || (name === "inventory" && inInventory);
+				ctx.save();
+				ctx.globalAlpha = pressed ? 1 : 0.84;
+				drawButton(btn.x, btn.y, buttonSize, buttonSize, pressed ? "active" : style);
+				ctx.fillStyle = "#fff2d7";
+				setGameFont(24);
 				ctx.textAlign = "center";
 				ctx.textBaseline = "middle";
-				drawGameText(label, btn.x + width / 2, btn.y + height / 2);
-			};
+				drawGameText(label, btn.x + buttonSize / 2, btn.y + buttonSize / 2);
+				ctx.restore();
+			}
 
 			if (!mobileKeyboardVisible) {
-				// Show all buttons when keyboard is closed
-				drawMobileButton(upButton, "↑", "rgba(255, 255, 255, 0.3)", "up");
-				drawMobileButton(downButton, "↓", "rgba(255, 255, 255, 0.3)", "down");
-				drawMobileButton(leftButton, "←", "rgba(255, 255, 255, 0.3)", "left");
-				drawMobileButton(rightButton, "→", "rgba(255, 255, 255, 0.3)", "right");
-				drawMobileButton(attackButton, "⚔", "rgba(220, 53, 69, 0.5)", "attack");
-				drawMobileButton(interactButton, "E", "rgba(53, 152, 220, 0.5)", "interact");
-				drawMobileButton(inventoryButton, "I", inInventory ? "rgba(255, 193, 7, 0.8)" : "rgba(255, 193, 7, 0.5)", "inventory");
-			} else {
-				// Only show inventory button when keyboard is open
-				drawMobileButton(inventoryButton, "I", inInventory ? "rgba(255, 193, 7, 0.8)" : "rgba(255, 193, 7, 0.5)", "inventory");
+				drawMobileButton(upButton, "↑", "up");
+				drawMobileButton(downButton, "↓", "down");
+				drawMobileButton(leftButton, "←", "left");
+				drawMobileButton(rightButton, "→", "right");
+				drawMobileButton(attackButton, "⚔", "attack", "close");
+				drawMobileButton(interactButton, "E", "interact", "craft");
 			}
+			drawMobileButton(inventoryButton, "I", "inventory");
 		}
 
 		// Draw minimap
@@ -1615,15 +1632,7 @@ export function startGame({ userId, token }) {
 			const buttonX = 20;
 			const buttonY = 20;
 
-			// Button background
-			ctx.fillStyle = "rgba(220, 53, 69, 0.9)";
-			ctx.fillRect(buttonX, buttonY, buttonWidth, buttonHeight);
-
-			// Button border
-			ctx.strokeStyle = "rgba(255, 255, 255, 0.8)";
-			ctx.lineWidth = 2;
-			ctx.strokeRect(buttonX, buttonY, buttonWidth, buttonHeight);
-
+			drawButton(buttonX, buttonY, buttonWidth, buttonHeight, "close");
 			// Button text
 			ctx.fillStyle = "white";
 			setGameFont(18);
@@ -1653,6 +1662,7 @@ export function startGame({ userId, token }) {
 					mouseLeftX <= chatCloseButton.closeButtonX + chatCloseButton.closeButtonSize &&
 					mouseLeftY >= chatCloseButton.closeButtonY &&
 					mouseLeftY <= chatCloseButton.closeButtonY + chatCloseButton.closeButtonSize) {
+					setTyping(false);
 					chatBoxVisible = false;
 					mouseLeftClicked = false;
 				}
@@ -1699,21 +1709,13 @@ export function startGame({ userId, token }) {
 						mouseLeftY >= currentItem.yPosition && mouseLeftY <= currentItem.yPosition + 80) {
 						selectedItem = currentItem;
 
-						// Check if upgrade is already maxed before sending request
-						const player = players[playerId];
-						const isMaxed = (selectedItem.itemName === "Speed Upgrade" && player.speed >= 10) ||
-						                (selectedItem.itemName === "Health Upgrade" && player.maxHealth >= 1000) ||
-						                (selectedItem.itemName === "Sword Upgrade" && player.damage >= 50);
-
-						if (!isMaxed) {
-							socket.send(JSON.stringify({
-								type: "keydown",
-								dir: "buyItem",
-								pressed: true,
-								playerID: userId,
-								item: selectedItem.itemName
-							}));
-						}
+						socket.send(JSON.stringify({
+							type: "keydown",
+							dir: "buyItem",
+							pressed: true,
+							playerID: userId,
+							item: selectedItem.itemName
+						}));
 						break;
 					}
 				}
@@ -1721,6 +1723,7 @@ export function startGame({ userId, token }) {
 			} else if (!isMobile && mouseLeftClicked && inSellInventory) {
 				for (const item in inventory) {
 					const currentItem = inventory[item];
+					if (item === shopCurrency || !currentItem.itemAmount) continue;
 					if (mouseLeftX >= currentItem.xPosition && mouseLeftX <= currentItem.xPosition + 80 &&
 						mouseLeftY >= currentItem.yPosition && mouseLeftY <= currentItem.yPosition + 80) {
 						selectedItem = currentItem;
@@ -1785,27 +1788,7 @@ export function startGame({ userId, token }) {
 					const deleteButtonX = slot.x + 80 - deleteButtonSize;
 					const deleteButtonY = slot.y;
 
-					// Draw red background
-					ctx.fillStyle = "rgba(220, 53, 69, 0.9)";
-					ctx.fillRect(deleteButtonX, deleteButtonY, deleteButtonSize, deleteButtonSize);
-
-					// Draw border
-					ctx.strokeStyle = "rgba(255, 255, 255, 0.8)";
-					ctx.lineWidth = 2;
-					ctx.strokeRect(deleteButtonX, deleteButtonY, deleteButtonSize, deleteButtonSize);
-
-					// Draw black X
-					ctx.strokeStyle = "black";
-					ctx.lineWidth = 3;
-					const padding = 6;
-					ctx.beginPath();
-					// First diagonal
-					ctx.moveTo(deleteButtonX + padding, deleteButtonY + padding);
-					ctx.lineTo(deleteButtonX + deleteButtonSize - padding, deleteButtonY + deleteButtonSize - padding);
-					// Second diagonal
-					ctx.moveTo(deleteButtonX + deleteButtonSize - padding, deleteButtonY + padding);
-					ctx.lineTo(deleteButtonX + padding, deleteButtonY + deleteButtonSize - padding);
-					ctx.stroke();
+					drawClose(deleteButtonX, deleteButtonY, deleteButtonSize);
 				}
 			}
 		}

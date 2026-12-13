@@ -1,4 +1,4 @@
-import { shops } from "../config/shop.js";
+import { shops, shopCurrency } from "../config/shop.js";
 import { config } from "../config/config.js";
 import { objectsByTile, players, getNextDropID, getNextEnemyID } from "./state.js";
 import { armourRecipes } from "../config/armour.js";
@@ -10,7 +10,6 @@ const halfHeight = config.PLAYER_HITBOX_HEIGHT / 2;
 
 const shopTiles = {
     1000: { name: "Sell Shop", prompt: "sell items" },
-    1001: shops.SHOP1,
     1002: shops.POTION_SHOP
 };
 
@@ -256,12 +255,11 @@ export async function saveProgress(player, supabase) {
 		.from("Characters")
 		.update({
 			level: player.level,
-			gold: player.gold,
 			health: Math.floor(player.health),
 			mapX: player.mapX,
 			mapY: player.mapY,
 			inBoat: player.inBoat,
-			maxHealth: player.maxHealth,
+			maxHealth: player.baseMaxHealth,
 			damage: player.damage,
 			speed: player.speed
 		})
@@ -278,15 +276,20 @@ const SLOT_COUNT = 32;
 
 export function inventorySpace(inventory, name) {
 	let used = 0;
-	for (const item of Object.values(inventory)) {
-		used += Math.ceil(item.itemAmount / STACK_SIZE);
+	for (const [key, item] of Object.entries(inventory)) {
+		if (item.itemAmount <= 0) continue;
+		used += key === shopCurrency ? 1 : Math.ceil(item.itemAmount / STACK_SIZE);
+	}
+	if (name === shopCurrency) {
+		return used < SLOT_COUNT || inventory[name]?.itemAmount > 0 ? Infinity : 0;
 	}
 	const remainder = (inventory[name]?.itemAmount ?? 0) % STACK_SIZE;
 	const partial = remainder ? STACK_SIZE - remainder : 0;
 	return Math.max(0, SLOT_COUNT - used) * STACK_SIZE + partial;
 }
 
-export function stackAmount(total, index) {
+export function stackAmount(total, index, name) {
+	if (name === shopCurrency) return index === 0 ? total : 0;
 	if (!Number.isSafeInteger(index) || index < 0 || index >= SLOT_COUNT) return 0;
 	return Math.max(0, Math.min(STACK_SIZE, total - index * STACK_SIZE));
 }
@@ -326,39 +329,82 @@ export function deleteItem(name, playerID, supabase, amount = 1) {
 	return changeItem(name, playerID, supabase, -amount);
 }
 
-export const craftingPlayers = new WeakSet();
+export function changeArmour(player, name, equip) {
+	const recipe = armourRecipes.find(entry => entry.name === name);
+	if (!recipe || busyInventories.has(player)) return false;
+
+	const current = player.armour[recipe.slot];
+	const item = player.inventory[name];
+	if (!item) return false;
+	if (equip) {
+		if (current === name || item.itemAmount < 1) return false;
+		item.itemAmount--;
+		if (current && !inventorySpace(player.inventory, current)) {
+			item.itemAmount++;
+			return false;
+		}
+	} else if (current !== name || !inventorySpace(player.inventory, name)) {
+		return false;
+	}
+
+	if (current) player.inventory[current].itemAmount++;
+	player.armour[recipe.slot] = equip ? name : null;
+	const worn = armourRecipes.filter(entry => player.armour[entry.slot] === entry.name);
+	player.maxHealth = player.baseMaxHealth + worn.reduce((sum, entry) => sum + entry.maxHealth, 0);
+	player.health = Math.min(player.health, player.maxHealth);
+	player.healthChanged = true;
+	player.armourChanged = true;
+	return true;
+}
+
+export const busyInventories = new WeakSet();
 
 export async function craftArmour(player, name, supabase) {
-	const recipe = armourRecipes.find(entry => entry.name === name);
-	if (!recipe || craftingPlayers.has(player)) return "Cannot craft right now";
+	const armour = armourRecipes.find(entry => entry.name === name);
+	if (!armour || busyInventories.has(player)) return "Cannot craft right now";
 
+	return exchangeItems(player, supabase, armour.recipe, name);
+}
+
+export async function exchangeItems(player, supabase, costs, name, amount = 1) {
+	if (busyInventories.has(player)) return "Inventory busy";
 	const inventory = player.inventory;
-	const wood = inventory.Wood?.itemAmount ?? 0;
-	if (wood < recipe.wood) return "Not enough wood";
+	const ingredients = Object.entries(costs);
+	const afterCost = { ...inventory };
+	if (!ingredients.length) return "Invalid recipe";
+	for (const [material, cost] of ingredients) {
+		if (!Number.isSafeInteger(cost) || cost <= 0) return "Invalid recipe";
+		const available = inventory[material]?.itemAmount ?? 0;
+		if (available < cost) return "Not enough " + material;
+		afterCost[material] = { itemAmount: available - cost };
+	}
+	if (name && inventorySpace(afterCost, name) < amount) return "Inventory full";
 
-	const remaining = wood - recipe.wood;
-	const afterCost = { ...inventory, Wood: { itemAmount: remaining } };
-	if (!inventorySpace(afterCost, name)) return "Inventory full";
-
-	craftingPlayers.add(player);
+	busyInventories.add(player);
 	try {
-		const paid = await deleteItem("Wood", player.dbID, supabase, recipe.wood);
-		if (!paid) return "Could not spend wood";
-		if (!await saveItem(name, player.dbID, supabase)) {
-			const refunded = await saveItem("Wood", player.dbID, supabase, recipe.wood);
-			if (!refunded) {
-				inventory.Wood.itemAmount = remaining;
-				return "Craft failed and wood refund failed";
+		const paid = [];
+		for (const [material, cost] of ingredients) {
+			if (!await deleteItem(material, player.dbID, supabase, cost)) break;
+			paid.push([material, cost]);
+		}
+		if (paid.length !== ingredients.length || (name && !await saveItem(name, player.dbID, supabase, amount))) {
+			let refundFailed = false;
+			for (const [material, cost] of paid) {
+				if (!await saveItem(material, player.dbID, supabase, cost)) {
+					inventory[material].itemAmount -= cost;
+					refundFailed = true;
+				}
 			}
-			return "Craft failed and wood was refunded";
+			return refundFailed ? "Refund incomplete" : "No items spent";
 		}
 
-		inventory.Wood.itemAmount = remaining;
+		for (const [material, cost] of ingredients) inventory[material].itemAmount -= cost;
+		if (!name) return null;
 		const item = inventory[name] ??= { itemName: name, itemAmount: 0, itemValue: getItemValue(name) };
-		item.itemAmount++;
+		item.itemAmount += amount;
 		return null;
 	} finally {
-		craftingPlayers.delete(player);
+		busyInventories.delete(player);
 	}
 }
 
@@ -560,13 +606,12 @@ export function spawnDrop(dropData, x, y, id, drops, TILE_SIZE, offsetX = 0, off
 	const finalX = x + (offsetX * TILE_SIZE);
 	const finalY = y + (offsetY * TILE_SIZE);
 
-	// Get value from items config, fallback to dropData for special items like Heart/Gold
-	const itemValue = getItemValue(dropData.name) || dropData.value || dropData.health || dropData.amount;
+	const itemValue = dropData.health ?? getItemValue(dropData.name);
 
 	drops[id] = {
 		id: id,
 		name: dropData.name,
-		quantity: dropData.quantity ?? 1,
+		quantity: dropData.quantity ?? dropData.amount ?? 1,
 		mapX: Math.floor(finalX / TILE_SIZE),
 		mapY: Math.floor(finalY / TILE_SIZE),
 		pixelX: finalX,

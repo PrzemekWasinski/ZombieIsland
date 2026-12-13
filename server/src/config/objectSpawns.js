@@ -6,12 +6,7 @@ export const objectSpawns = {
         objectStats: {
             health: [10, 10],
             name: "Blue Berry Bush",
-            possibleDrops: [
-                {
-                    name: "Blue Berry",
-                    chance: 75
-                }
-            ]
+            possibleDrops: []
         }
     },
 
@@ -22,12 +17,7 @@ export const objectSpawns = {
         objectStats: {
             health: [10, 10],
             name: "Red Berry Bush",
-            possibleDrops: [
-                {
-                    name: "Red Berry",
-                    chance: 75
-                }
-            ]
+            possibleDrops: []
         }
     },
 
@@ -38,12 +28,7 @@ export const objectSpawns = {
         objectStats: {
             health: [10, 10],
             name: "Yellow Berry Bush",
-            possibleDrops: [
-                {
-                    name: "Yellow Berry",
-                    chance: 75
-                }
-            ]
+            possibleDrops: []
         }
     },
 
@@ -54,12 +39,7 @@ export const objectSpawns = {
         objectStats: {
             health: [10, 10],
             name: "Cactus",
-            possibleDrops: [
-                {
-                    name: "Cactus Fruit",
-                    chance: 30
-                }
-            ]
+            possibleDrops: []
         }
     },
 
@@ -70,12 +50,7 @@ export const objectSpawns = {
         objectStats: {
             health: [10, 10],
             name: "Fruit Cactus",
-            possibleDrops: [
-                {
-                    name: "Cactus Fruit",
-                    chance: 28
-                }
-            ]
+            possibleDrops: []
         }
     },
 
@@ -86,12 +61,7 @@ export const objectSpawns = {
         objectStats: {
             health: [10, 10],
             name: "Snow Bush",
-            possibleDrops: [
-                {
-                    name: "Frost Berry",
-                    chance: 22
-                }
-            ]
+            possibleDrops: []
         }
     },
 
@@ -102,12 +72,7 @@ export const objectSpawns = {
         objectStats: {
             health: [5, 5],
             name: "Vine Mushroom",
-            possibleDrops: [
-                {
-                    name: "Red Mushroom",
-                    chance: 26
-                }
-            ]
+            possibleDrops: []
         }
     },
 
@@ -118,12 +83,7 @@ export const objectSpawns = {
         objectStats: {
             health: [5, 5],
             name: "White Mushroom",
-            possibleDrops: [
-                {
-                    name: "White Mushroom",
-                    chance: 28
-                }
-            ]
+            possibleDrops: []
         }
     },
 
@@ -134,12 +94,7 @@ export const objectSpawns = {
         objectStats: {
             health: [5, 5],
             name: "Red Mushroom",
-            possibleDrops: [
-                {
-                    name: "Red Mushroom",
-                    chance: 26
-                }
-            ]
+            possibleDrops: []
         }
     },
 
@@ -150,12 +105,7 @@ export const objectSpawns = {
         objectStats: {
             health: [5, 5],
             name: "Ice Mushroom",
-            possibleDrops: [
-                {
-                    name: "Ice Mushroom",
-                    chance: 24
-                }
-            ]
+            possibleDrops: []
         }
     },
 
@@ -166,12 +116,7 @@ export const objectSpawns = {
         objectStats: {
             health: [5, 5],
             name: "Ice Flower",
-            possibleDrops: [
-                {
-                    name: "Ice Flower",
-                    chance: 22
-                }
-            ]
+            possibleDrops: []
         }
     },
 
@@ -182,20 +127,7 @@ export const objectSpawns = {
         objectStats: {
             health: [50, 50],
             name: "White Rock",
-            possibleDrops: [
-                {
-                    name: "Diamond",
-                    chance: 2
-                },
-                {
-                    name: "Gem",
-                    chance: 6
-                },
-                {
-                    name: "Stone",
-                    chance: 28
-                }
-            ]
+            possibleDrops: []
         }
     },
 
@@ -206,16 +138,7 @@ export const objectSpawns = {
         objectStats: {
             health: [60, 60],
             name: "Light Stone",
-            possibleDrops: [
-                {
-                    name: "Gem",
-                    chance: 5
-                },
-                {
-                    name: "Stone",
-                    chance: 32
-                }
-            ]
+            possibleDrops: []
         }
     },
 
@@ -226,16 +149,7 @@ export const objectSpawns = {
         objectStats: {
             health: [70, 70],
             name: "Brown Rock",
-            possibleDrops: [
-                {
-                    name: "Gem",
-                    chance: 4
-                },
-                {
-                    name: "Stone",
-                    chance: 34
-                }
-            ]
+            possibleDrops: []
         }
     },
 
@@ -246,16 +160,7 @@ export const objectSpawns = {
         objectStats: {
             health: [70, 70],
             name: "Grey Rock",
-            possibleDrops: [
-                {
-                    name: "Gem",
-                    chance: 2
-                },
-                {
-                    name: "Stone",
-                    chance: 36
-                }
-            ]
+            possibleDrops: []
         }
     },
 
@@ -266,12 +171,7 @@ export const objectSpawns = {
         objectStats: {
             health: [40, 40],
             name: "Desert Spikes",
-            possibleDrops: [
-                {
-                    name: "Stone",
-                    chance: 30
-                }
-            ]
+            possibleDrops: []
         }
     },
 
@@ -282,20 +182,7 @@ export const objectSpawns = {
         objectStats: {
             health: [70, 70],
             name: "Desert Rock",
-            possibleDrops: [
-                {
-                    name: "Ruby",
-                    chance: 2
-                },
-                {
-                    name: "Gem",
-                    chance: 6
-                },
-                {
-                    name: "Stone",
-                    chance: 30
-                }
-            ]
+            possibleDrops: []
         }
     },
 
@@ -306,12 +193,7 @@ export const objectSpawns = {
         objectStats: {
             health: [10, 10],
             name: "Sand Deposit",
-            possibleDrops: [
-                {
-                    name: "Gem",
-                    chance: 2
-                }
-            ]
+            possibleDrops: []
         }
     },
 
@@ -424,10 +306,6 @@ export const objectSpawns = {
             name: "Palm Tree",
             possibleDrops: [
                 {
-                    name: "Coconut",
-                    chance: 22
-                },
-                {
                     name: "Wood",
                     chance: 32
                 }
@@ -443,10 +321,6 @@ export const objectSpawns = {
             health: [50, 50],
             name: "Green Palm Tree",
             possibleDrops: [
-                {
-                    name: "Coconut",
-                    chance: 24
-                },
                 {
                     name: "Wood",
                     chance: 34

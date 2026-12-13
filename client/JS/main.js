@@ -6,6 +6,13 @@ const supabase = createClient(
 	"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJyZm1hdnZ3Y2djZ2xmbWRmdGRxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDkwNDg3ODEsImV4cCI6MjA2NDYyNDc4MX0.q4wYUbtBl4eXaa1g75dgQ-EAuEItptUvOZgAHp6PW4k"
 );
 
+function showAccountMessage(message) {
+	const dialog = document.getElementById("account-message");
+	document.getElementById("account-message-text").textContent = message;
+	dialog.showModal();
+	return new Promise(resolve => dialog.addEventListener("close", resolve, { once: true }));
+}
+
 const loginScreen = document.getElementById('login-screen');
 const registerScreen = document.getElementById('register-screen');
 const resetPasswordScreen = document.getElementById('reset-password-screen');
@@ -47,7 +54,7 @@ document.getElementById('register-button').onclick = async () => {
 
 	//Check if passwords match
 	if (password !== confirmPassword) {
-		return alert("Passwords do not match. Please try again.");
+		return showAccountMessage("Passwords do not match. Please try again.");
 	}
 
 	//Check if username already exists
@@ -59,18 +66,18 @@ document.getElementById('register-button').onclick = async () => {
 
 	if (fetchError) {
 		console.error("Fetch error:", fetchError.message);
-		return alert("Something went wrong. Try again.");
+		return showAccountMessage("Something went wrong. Try again.");
 	}
 
 	if (existingUser) {
-		return alert("Username already exists. Choose a different one.");
+		return showAccountMessage("Username already exists. Choose a different one.");
 	}
 
 	//Proceed to register new user
 	const { data, error } = await supabase.auth.signUp({ email, password });
 	if (error) {
 		console.error("Signup error:", error.message);
-		return alert(error.message);
+		return showAccountMessage(error.message);
 	}
 
 	const user = data.user;
@@ -93,11 +100,11 @@ document.getElementById('register-button').onclick = async () => {
 
 		if (insertError) {
 			console.error('Failed to insert character:', insertError.message);
-			return alert("Failed to create character.");
+			return showAccountMessage("Failed to create character.");
 		}
 	}
 
-	alert("Registered successfully! You can now log in.");
+	await showAccountMessage("Registered successfully! You can now log in.");
 	registerScreen.style.display = 'none';
 	loginScreen.style.display = 'flex';
 };
@@ -121,7 +128,7 @@ document.getElementById('login-button').onclick = async () => {
 	const rememberMe = document.getElementById('remember-me').checked;
 
 	const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-	if (error) return alert(error.message);
+	if (error) return showAccountMessage(error.message);
 
 	//Handle Remember Me
 	if (rememberMe) {
@@ -149,7 +156,7 @@ document.getElementById('reset-password-button').onclick = async () => {
 	const email = document.getElementById('reset-email').value.trim();
 
 	if (!email) {
-		return alert('Please enter your email address.');
+		return showAccountMessage('Please enter your email address.');
 	}
 
 	const { error } = await supabase.auth.resetPasswordForEmail(email, {
@@ -157,10 +164,10 @@ document.getElementById('reset-password-button').onclick = async () => {
 	});
 
 	if (error) {
-		return alert(error.message);
+		return showAccountMessage(error.message);
 	}
 
-	alert('Password reset email sent! Please check your inbox.');
+	await showAccountMessage('Password reset email sent! Please check your inbox.');
 	resetPasswordScreen.style.display = 'none';
 	loginScreen.style.display = 'flex';
 };
@@ -191,15 +198,15 @@ document.getElementById('update-password-button').onclick = async () => {
 	const confirmPassword = document.getElementById('confirm-password').value;
 
 	if (!newPassword || !confirmPassword) {
-		return alert('Please fill in both password fields.');
+		return showAccountMessage('Please fill in both password fields.');
 	}
 
 	if (newPassword !== confirmPassword) {
-		return alert('Passwords do not match.');
+		return showAccountMessage('Passwords do not match.');
 	}
 
 	if (newPassword.length < 6) {
-		return alert('Password must be at least 6 characters long.');
+		return showAccountMessage('Password must be at least 6 characters long.');
 	}
 
 	const { error } = await supabase.auth.updateUser({
@@ -207,10 +214,10 @@ document.getElementById('update-password-button').onclick = async () => {
 	});
 
 	if (error) {
-		return alert(error.message);
+		return showAccountMessage(error.message);
 	}
 
-	alert('Password updated successfully! You can now log in with your new password.');
+	await showAccountMessage('Password updated successfully! You can now log in with your new password.');
 	updatePasswordScreen.style.display = 'none';
 	loginScreen.style.display = 'flex';
 

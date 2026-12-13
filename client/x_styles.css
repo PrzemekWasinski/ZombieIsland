@@ -50,7 +50,33 @@ html,body { height:100%; margin:0; background: radial-gradient(1200px 600px at 1
             color:var(--text);
             -webkit-font-smoothing:antialiased;
             -moz-osx-font-smoothing:grayscale;
-            font-family: "PixelOperator", "Source Code Pro", monospace;
+            font-family: "PixelOperator", monospace;
+}
+
+input, button, select, textarea, dialog, input::placeholder {
+  font-family: inherit;
+}
+
+button {
+  font-size: 16px;
+}
+
+#account-message {
+  width: min(360px, 80vw);
+  padding: 24px;
+  font-size: 18px;
+  color: var(--text);
+  background: var(--bg-2);
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+#account-message::backdrop {
+  background: rgba(0, 0, 0, 0.7);
+}
+
+#account-message button {
+  background: var(--accent);
 }
 
 /* subtle textured overlay */

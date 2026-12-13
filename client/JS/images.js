@@ -240,7 +240,6 @@ export const objectImages = {
 	"Green Palm Tree": "../assets/objects/trees/green_palm_tree.png",
 
 	"Sell Shop": "../assets/map/Shops/sell-shop.png",
-	"Upgrades Shop": "../assets/map/Shops/upgrade-shop.png",
 	"Potion Shop": "../assets/map/Shops/potion-shop.png"
 }
 
@@ -253,10 +252,13 @@ export const playerImages = {
 
 export const DEFAULT_EQUIPMENT = {
 	hair: "../assets/player/hair/black-fringe-long.png",
+	weapon: "../assets/player/swords/basic-sword/attack.png"
+};
+
+export const armourLayers = {
 	top: "../assets/player/tops/black-tshirt.png",
 	trousers: "../assets/player/trousers/black-trousers.png",
-	boots: "../assets/player/shoes/black-shoes.png",
-	weapon: "../assets/player/swords/basic-sword/attack.png"
+	boots: "../assets/player/shoes/black-shoes.png"
 };
 
 const equipmentImages = new Map();
@@ -288,60 +290,24 @@ export const boatSprite = {
 export const equipmentSlots = [
     { label: "Weapon", icon: "M3 17h4v-2H5v-2H3v-2h4l9-9h4v4l-9 9v4H9v-2H7v2H5v2H2v-3h1z" },
     { label: "Tool", icon: "M2 6h3V4h5V2h3v2h4v3h3v4h2v5h-2v-3h-2v-2h-3L5 21H2v-3L12 8V6H7v1H2z" },
-    { label: "Chestplate", icon: "M7 3h3v3h4V3h3v2h4v6h-4v9H7v-9H3V5h4z" },
-    { label: "Leggings", icon: "M5 3h14v18h-5V11h-4v10H5z" },
-    { label: "Boots", icon: "M3 4h7v16H1v-5h2z M14 4h7v11h2v5h-9z" }
+    { label: "Chestplate", layer: "top", icon: "M7 3h3v3h4V3h3v2h4v6h-4v9H7v-9H3V5h4z" },
+    { label: "Leggings", layer: "trousers", icon: "M5 3h14v18h-5V11h-4v10H5z" },
+    { label: "Boots", layer: "boots", icon: "M3 4h7v16H1v-5h2z M14 4h7v11h2v5h-9z" }
 ];
 
-function woodIcon(label) {
-	const shape = equipmentSlots.find(slot => slot.label === label);
-	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 24 24">
-		<pattern id="wood" width="24" height="5" patternUnits="userSpaceOnUse">
-			<rect width="24" height="5" fill="#90512e"/>
-			<rect width="24" height="4" fill="#c58349"/>
-			<rect width="24" height="1" fill="#efb96e"/>
-			<path d="M5 2h4v1H5zm11 0h6v1h-6z" fill="#ad6738"/>
-		</pattern>
-		<path d="${shape.icon}" fill="url(#wood)" stroke="#48291e"/>
-	</svg>`;
-	return "data:image/svg+xml," + encodeURIComponent(svg);
-}
-
 export const itemImages = {
-	"Wood Chestplate": woodIcon("Chestplate"),
-	"Wood Leggings": woodIcon("Leggings"),
-	"Wood Boots": woodIcon("Boots"),
-	//Object/enemy drops
-	"Apple": "../assets/items/apple.png",
-	"Blue Berry": "../assets/items/blue-berry.png",
-	"Cactus Fruit": "../assets/items/cactus-fruit.png",
-	"Coconut": "../assets/items/coconut.png",
-	"Diamond": "../assets/items/diamond.png",
-	"Gem": "../assets/items/gem.png",
-	"Ice Berry": "../assets/items/ice-berry.png",
-	"Ice Flower": "../assets/items/ice-flower.png",
-	"Ice Mushroom": "../assets/items/ice-mushroom.png",
-	"Red Berry": "../assets/items/red-berry.png",
-	"Red Mushroom": "../assets/items/red-mushroom.png",
-	"Ruby": "../assets/items/ruby.png",
-	"Stone": "../assets/items/stone.png",
-	"White Mushroom": "../assets/items/white-mushroom.png",
-	"Wood": "../assets/items/wood.png",
-	"Yellow Berry": "../assets/items/yellow-berry.png",
-
-	//Enemy bonus drops
-	"Gold": "../assets/items/gold.png",
-	"Heart": "../assets/items/heart.png",
-
-	//Upgrades shop
-	"Sword Upgrade": "../assets/items/shop/sword-upgrade.png",
-	"Health Upgrade": "../assets/items/shop/health-upgrade.png",
-	"Speed Upgrade": "../assets/items/shop/speed-upgrade.png",
+	"Gold": "../assets/items/items/gold-coin.png",
+	"Heart": "../assets/items/items/heart.png",
+	"Wood Chestplate": "../assets/items/armour-icons/wood-chestplate.png",
+	"Wood Leggings": "../assets/items/armour-icons/wood-leggings.png",
+	"Wood Boots": "../assets/items/armour-icons/wood-boots.png",
+	"Apple": "../assets/items/items/apple.png",
+	"Wood": "../assets/items/items/wood.png",
 
 	//Potion shop
-	"Small Health Potion": "../assets/items/small-healing-potion.png",
-	"Medium Health Potion": "../assets/items/medium-healing-potion.png",
-	"Large Health Potion": "../assets/items/large-healing-potion.png"
+	"Small Health Potion": "../assets/items/potions/small-healing-potion.png",
+	"Medium Health Potion": "../assets/items/potions/medium-healing-potion.png",
+	"Large Health Potion": "../assets/items/potions/large-healing-potion.png"
 }
 
 export const tileImages = {};

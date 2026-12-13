@@ -1,12 +1,6 @@
+export const shopCurrency = "Gold";
+
 export const shops = {
-    SHOP1: {
-        name: "Upgrades Shop",
-        inventory: {
-            "Health Upgrade": {itemName: "Health Upgrade", itemValue: 250},
-            "Speed Upgrade": {itemName: "Speed Upgrade", itemValue: 250},
-            "Sword Upgrade": {itemName: "Sword Upgrade", itemValue: 250},
-        }
-    },
     POTION_SHOP: {
         name: "Potion Shop",
         inventory: {

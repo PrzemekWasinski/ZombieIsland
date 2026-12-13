@@ -1,6 +1,6 @@
 import { players, enemies, destroyedObjects, drops, getNextDropID, getNextEnemyID, objects, objectsByTile, getNextObjectID } from "./state.js";
 import { config } from "../config/config.js";
-import { inCombatRange, startKnockback, advanceKnockback, getInteraction, movePlayer, spawnEnemy, getMap, isNearby, spawnDrop, saveProgress, saveItem, craftingPlayers, inventorySpace, spawnObject, broadcastToNearby, getNearbyObjects } from "./functions.js";
+import { inCombatRange, startKnockback, advanceKnockback, getInteraction, movePlayer, spawnEnemy, getMap, isNearby, spawnDrop, saveProgress, saveItem, busyInventories, inventorySpace, spawnObject, broadcastToNearby, getNearbyObjects } from "./functions.js";
 
 export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASSABLE_TILES, PLAYER_SPAWN, ENEMY_SPAWNS, OBJECT_SPAWNS, MAP, supabase, biomes) {
     const occupiedTiles = objectsByTile;
@@ -51,7 +51,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                         mapX: player.mapX, mapY: player.mapY,
                         pixelX: player.pixelX, pixelY: player.pixelY,
                         targetX: player.pixelX, targetY: player.pixelY,
-                        health: player.health, maxHealth: player.maxHealth,
+                        health: player.health, maxHealth: player.maxHealth, armour: player.armour,
                         direction: player.direction, action: player.action, inBoat: player.inBoat,
                         messages: player.messages, isTyping: player.isTyping,
                         knockbackFacing: player.knockback?.facing
@@ -382,6 +382,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                     targetY: player.targetY,
                     health: player.health,
                     maxHealth: player.healthChanged ? player.maxHealth : undefined,
+                    armour: player.armourChanged ? player.armour : undefined,
                     inBoat: player.inBoat,
                     direction: player.direction,
                     action: player.action
@@ -389,6 +390,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 playerChanges.set(player.id, othersUpdatePayload);
 
                 player.healthChanged = false;
+                player.armourChanged = false;
                 player.hit = undefined;
             }
         }
@@ -551,43 +553,14 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 const dx = Math.abs(player.pixelX - drop.pixelX);
                 const dy = Math.abs(player.pixelY - drop.pixelY);
                 if (dx < TILE_SIZE * 0.4 && dy < TILE_SIZE * 0.4) {
-                    //Check if drop is gold/health
                     if (drop.name === "Heart") {
                         player.health = Math.min(player.maxHealth, player.health + drop.value);
                         player.healthChanged = true;
                         deadDrops.push(dropID);
-
-                        // Send update to player
-                        if (player.ws && player.ws.readyState === 1) {
-                            player.ws.send(JSON.stringify({
-                                type: "update",
-                                id: player.id,
-                                inventory: player.inventory,
-                                gold: player.gold,
-                                health: player.health,
-                            }));
-                        }
                         break;
                     }
 
-                    if (drop.name === "Gold") {
-                        player.gold += drop.value;
-                        deadDrops.push(dropID);
-
-                        // Send update to player
-                        if (player.ws && player.ws.readyState === 1) {
-                            player.ws.send(JSON.stringify({
-                                type: "update",
-                                id: player.id,
-                                inventory: player.inventory,
-                                gold: player.gold,
-                                health: player.health,
-                            }));
-                        }
-                        break;
-                    }
-
-                    if (craftingPlayers.has(player)) continue;
+                    if (busyInventories.has(player)) continue;
                     const quantity = drop.quantity ?? 1;
                     const pickedUp = Math.min(quantity, inventorySpace(player.inventory, drop.name));
                     if (!pickedUp) continue;
@@ -609,7 +582,6 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                             type: "update",
                             id: player.id,
                             inventory: player.inventory,
-                            gold: player.gold,
                             health: player.health,
                         }));
                     }

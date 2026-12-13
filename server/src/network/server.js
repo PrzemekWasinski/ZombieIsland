@@ -1,12 +1,12 @@
 import { WebSocketServer } from "ws";
 import http from "http";
 import { createClient } from "@supabase/supabase-js";
-import { inCombatRange, startKnockback, getInteraction, placeBoat, changeBoatState, broadcast, updateStats, getMap, deleteItem, broadcastToNearby, getAttackObject, getNearbyObjects, sendNearbyDrops, saveProgress, spawnDrop, saveItem, craftArmour, craftingPlayers, inventorySpace, stackAmount } from "../game/functions.js";
+import { inCombatRange, startKnockback, getInteraction, placeBoat, changeBoatState, broadcast, updateStats, getMap, deleteItem, broadcastToNearby, getAttackObject, getNearbyObjects, sendNearbyDrops, saveProgress, spawnDrop, saveItem, exchangeItems, changeArmour, craftArmour, busyInventories, stackAmount } from "../game/functions.js";
 import { players, enemies, getNextId, objectsByTile, destroyedObjects, drops, getNextDropID } from "../game/state.js";
 import { startGame } from "../game/game.js";
-import { shops } from "../config/shop.js";
+import { shops, shopCurrency } from "../config/shop.js";
 import { armourRecipes } from "../config/armour.js";
-import { isConsumable, getHealthRestore, getItemValue } from "../config/items.js";
+import { items, isConsumable, getHealthRestore, getItemValue } from "../config/items.js";
 
 const getSerializablePlayer = (player) => {
 	if (!player) {
@@ -17,16 +17,17 @@ const getSerializablePlayer = (player) => {
 	return serializablePlayer;
 };
 
-function sendInventoryUpdate(player, droppedStack) {
+function sendInventoryUpdate(player, droppedStack, armour) {
 	if (player.ws.readyState !== 1) return;
 	player.ws.send(JSON.stringify({
 		type: "update",
 		id: player.id,
-		gold: player.gold,
 		health: player.health,
 		maxHealth: player.maxHealth,
 		inventory: player.inventory,
 		droppedStack,
+		armour,
+		baseMaxHealth: player.baseMaxHealth,
 		speed: player.speed,
 		damage: player.damage
 	}));
@@ -112,13 +113,25 @@ export async function startWebSocket(config, url, apiKey) {
 						.select("*")
 						.eq("playerID", ws.userId);
 
-					if (!invError && inv) {
+					if (invError) {
+						console.error("Failed to load inventory", invError);
+						return ws.close();
+					}
+					if (inv) {
 						for (let i = 0; i < inv.length; i++) {
+							if (!Object.hasOwn(items, inv[i].itemName)) continue;
 							inventory[inv[i].itemName] = {
 								itemName: inv[i].itemName,
 								itemAmount: inv[i].itemAmount
 							}
 						}
+					}
+
+					//Import legacy balances only when no inventory record exists
+					const legacyGold = Number(characterData.gold);
+					if (!inventory.Gold && legacyGold > 0) {
+						if (!await saveItem("Gold", ws.userId, supabase, legacyGold)) return ws.close();
+						inventory.Gold = { itemName: "Gold", itemAmount: legacyGold };
 					}
 
 					players[id] = {
@@ -133,6 +146,8 @@ export async function startWebSocket(config, url, apiKey) {
 						targetY: (characterData.mapY * TILE_SIZE) + (Math.floor(TILE_SIZE / 2)),
 						health: characterData.health,
 						maxHealth: characterData.maxHealth,
+						baseMaxHealth: characterData.maxHealth,
+						armour: {},
 						damage: characterData.damage,
 						map: getMap(characterData.mapY, characterData.mapX, MAP, VISIBLE_TILES_X, VISIBLE_TILES_Y),
 						movingUp: false,
@@ -144,7 +159,6 @@ export async function startWebSocket(config, url, apiKey) {
 						lastMapY: characterData.mapY,
 						username: characterData.username,
 						level: characterData.level,
-						gold: characterData.gold,
 						inBoat: characterData.inBoat,
 						messages: [],
 						inventory: inventory,
@@ -157,6 +171,11 @@ export async function startWebSocket(config, url, apiKey) {
 						lastDamagedTime: 0
 					};
 
+					const joining = players[id];
+					for (const recipe of armourRecipes) {
+						if (data.armour?.[recipe.slot] === recipe.name) changeArmour(joining, recipe.name, true);
+					}
+					joining.health = Math.min(characterData.health, joining.maxHealth);
 					if (players[id].inBoat) placeBoat(players[id], MAP);
 					const serializableNewPlayer = getSerializablePlayer(players[id]);
 
@@ -165,6 +184,7 @@ export async function startWebSocket(config, url, apiKey) {
 					ws.send(JSON.stringify({
 						type: "init",
 						armourRecipes,
+						shopCurrency,
 						serverTime: Date.now() - worldStartedAt,
 						attackCooldown: config.PLAYER_ATTACK_COOLDOWN_MS,
 						id,
@@ -198,7 +218,7 @@ export async function startWebSocket(config, url, apiKey) {
 						return;
 					}
 
-					if (craftingPlayers.has(player) && ["deleteItem", "sellItem", "consumeItem", "buyItem"].includes(data.dir)) {
+					if (busyInventories.has(player) && ["deleteItem", "sellItem", "consumeItem", "buyItem"].includes(data.dir)) {
 						return;
 					}
 
@@ -369,6 +389,10 @@ export async function startWebSocket(config, url, apiKey) {
 						} else {
 							ws.send(JSON.stringify({ type: "sell" }));
 						}
+					} else if ((data.dir === "equip" || data.dir === "unequip") && data.pressed) {
+						if (changeArmour(player, data.item, data.dir === "equip")) {
+							sendInventoryUpdate(player, undefined, player.armour);
+						}
 					} else if (data.dir === "craft" && data.pressed) {
 						const nearby = getInteraction(player, MAP, objectsByTile)?.crafting;
 						const error = nearby && !player.knockback
@@ -403,7 +427,7 @@ export async function startWebSocket(config, url, apiKey) {
 
 							// Check if item amount is greater than 0
 							const item = targetPlayer.inventory[data.item];
-							const amount = data.stackIndex === undefined ? 1 : stackAmount(item.itemAmount, data.stackIndex);
+							const amount = data.stackIndex === undefined ? 1 : stackAmount(item.itemAmount, data.stackIndex, itemName);
 							if (data.stackIndex !== undefined && data.stackAmount !== amount) return;
 							if (amount > 0 && item.itemAmount >= amount) {
 								// Find valid adjacent tile (base tiles 0, 1, 2, 3, 4 only)
@@ -475,155 +499,34 @@ export async function startWebSocket(config, url, apiKey) {
 							}
 						}
 					} else if (data.dir === "buyItem") {
-						// Check which shop the item is from
-						let itemPrice = null;
-						let isUpgrade = false;
-						let isPotion = false;
-
-						if (shops.SHOP1.inventory[data.item]) {
-							itemPrice = shops.SHOP1.inventory[data.item].itemValue;
-							isUpgrade = true;
-						} else if (shops.POTION_SHOP.inventory[data.item]) {
-							itemPrice = shops.POTION_SHOP.inventory[data.item].itemValue;
-							isPotion = true;
-						}
-
-						if (itemPrice && player.gold >= itemPrice) {
-							// Check if upgrade is already maxed before taking money
-							let canUpgrade = true;
-
-							if (isUpgrade) {
-								if (data.item === "Health Upgrade" && player.maxHealth >= 1000) {
-									canUpgrade = false;
-								} else if (data.item === "Speed Upgrade" && player.speed >= 10) {
-									canUpgrade = false;
-								} else if (data.item === "Sword Upgrade" && player.damage >= 50) {
-									canUpgrade = false;
-								}
-							}
-
-							// Only proceed if upgrade is not maxed
-							if (!canUpgrade) {
-								return;
-							}
-
-							if (isPotion && !inventorySpace(player.inventory, data.item)) return;
-							player.gold -= itemPrice;
-
-							if (isUpgrade) {
-								// Handle upgrade items 
-								if (data.item === "Health Upgrade") {
-									player.maxHealth += 10;
-									player.health = player.maxHealth;
-									player.healthChanged = true;
-									player.level += 1;
-								} else if (data.item === "Speed Upgrade") {
-									player.speed += 1;
-									player.level += 1;
-								} else if (data.item === "Sword Upgrade") {
-									player.damage += 1;
-									player.level += 1;
-								}
-							} else if (isPotion) {
-								// Handle potion items (add to inventory)
-								if (!player.inventory[data.item]) {
-									player.inventory[data.item] = {
-										itemName: data.item,
-										itemAmount: 1
-									};
-								} else {
-									player.inventory[data.item].itemAmount++;
-								}
-
-								// Save item to database
-								saveItem(data.item, player.dbID, supabase);
-							}
-
-							saveProgress(player, supabase);
-
-							sendInventoryUpdate(player);
-						}
+						const shop = getInteraction(player, MAP, objectsByTile)?.shop;
+						if (shop !== shops.POTION_SHOP) return;
+						const product = shop.inventory[data.item];
+						if (!product?.itemValue) return;
+						await exchangeItems(player, supabase, { [shopCurrency]: product.itemValue }, product.itemName);
+						sendInventoryUpdate(player);
 					} else if (data.dir === "sellItem") {
-						const sellingCoords = (
-							(player.mapX === 1018 && player.mapY === 1301) ||
-							(player.mapX === 1019 && player.mapY === 1300) ||
-							(player.mapX === 1018 && player.mapY === 1299) ||
-							(player.mapX === 1017 && player.mapY === 1300) ||
-							(player.mapX === 1017 && player.mapY === 1299) ||
-							(player.mapX === 1019 && player.mapY === 1299) ||
-							(player.mapX === 1017 && player.mapY === 1301) ||
-							(player.mapX === 1019 && player.mapY === 1301) ||
-							(player.mapX === 1018 && player.mapY === 1300)
-						);
+						if (data.item === shopCurrency) return;
+						const shop = getInteraction(player, MAP, objectsByTile)?.shop;
+						if (!shop || shop.inventory || !player.inventory[data.item]?.itemAmount) return;
+						const value = getItemValue(data.item);
+						if (!value) return;
+						await exchangeItems(player, supabase, { [data.item]: 1 }, shopCurrency, value);
+						sendInventoryUpdate(player);
+					} else if (data.dir === "consumeItem" && data.pressed) {
+						const item = player.inventory[data.item];
+						if (!item || item.itemAmount < 1 || !isConsumable(item.itemName)) return;
+						if (player.health <= 0 || player.health >= player.maxHealth) return;
 
-						if (sellingCoords && player.inventory[data.item]) {
-							const itemName = player.inventory[data.item].itemName;
-							const itemValue = getItemValue(itemName) || 10; // Get value from items config or default to 10
+						const heal = getHealthRestore(item.itemName);
+						item.itemAmount--;
+						player.health = Math.min(player.maxHealth, player.health + heal);
+						player.healthChanged = true;
+						sendInventoryUpdate(player);
 
-							// Only sell if item amount is greater than 0
-							if (player.inventory[data.item].itemAmount > 0) {
-								player.inventory[data.item].itemAmount -= 1;
-								player.gold += itemValue;
-
-								// Update database for item
-								try {
-									const success = await deleteItem(itemName, player.dbID, supabase);
-									if (!success) {
-										console.log("Failed to sell item in DB");
-									}
-								} catch (err) {
-									console.error("Failed to sell item:", err);
-								}
-
-								// Save player progress (gold)
-								saveProgress(player, supabase);
-
-								sendInventoryUpdate(player);
-							}
-						}
-					} else if (data.dir === "consumeItem") {
-						const targetPlayer = players[playerId];
-						if (targetPlayer && targetPlayer.dbID === data.playerID && targetPlayer.inventory[data.item]) {
-							const itemName = targetPlayer.inventory[data.item].itemName;
-
-							// Check if item is consumable
-							if (!isConsumable(itemName)) {
-								return;
-							}
-
-							// Only consume if item amount is greater than 0 and player is not max health
-							if (targetPlayer.inventory[data.item].itemAmount > 0 && targetPlayer.health < targetPlayer.maxHealth) {
-
-								targetPlayer.inventory[data.item].itemAmount -= 1;
-
-								// Get healing amount from items configuration
-								const healAmount = getHealthRestore(itemName);
-
-								// Add health to player (cap at maxHealth)
-								const oldHealth = targetPlayer.health;
-								targetPlayer.health = Math.min(targetPlayer.maxHealth, targetPlayer.health + healAmount);
-
-								// Mark health as changed if it actually changed
-								if (targetPlayer.health !== oldHealth) {
-									targetPlayer.healthChanged = true;
-								}
-
-								// Update database for item
-								try {
-									const success = await deleteItem(itemName, targetPlayer.dbID, supabase);
-									if (!success) {
-										console.log("Failed to consume item in DB");
-									}
-								} catch (err) {
-									console.error("Failed to consume item:", err);
-								}
-
-								// Save player progress (health and stats)
-								saveProgress(targetPlayer, supabase);
-
-								sendInventoryUpdate(targetPlayer);
-							}
-						}
+						const saved = await deleteItem(item.itemName, player.dbID, supabase);
+						if (!saved) console.error("Failed to save consumed item", item.itemName);
+						saveProgress(player, supabase);
 					}
 				}
 
@@ -638,14 +541,14 @@ export async function startWebSocket(config, url, apiKey) {
 						return;
 					}
 
-					player.isTyping = data.isTyping;
+					player.isTyping = data.isTyping === true;
 
 					// Broadcast typing status to nearby players
 					broadcastToNearby(player, {
 						type: "typing",
 						id: playerId,
-						isTyping: data.isTyping
-					}, wss, players);
+						isTyping: player.isTyping
+					}, wss, players, ws);
 				}
 			} catch (error) {
 				console.error("Error processing message:", error);
