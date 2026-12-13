@@ -109,7 +109,23 @@ export function applyCameraZoom(player, zoom) {
     ctx.imageSmoothingEnabled = false;
 }
 
-export function drawMap(currentPlayer, waterSprite, waterFrameIndex, waterFrameSize) { //Draw game map
+const spawnTrees = Object.keys(objectImages).filter(name => {
+    const path = objectImages[name];
+    return path.includes("/forest/trees/") || path.includes("/plains/trees/");
+});
+
+function spawnTreeAt(x, y) {
+    //Use world coordinates so each tree stays the same for everyone
+    const seed = Math.imul(x, 73856093) ^ Math.imul(y, 19349663);
+    const index = (seed ^ (seed >>> 16)) >>> 0;
+    return spawnTrees[index % spawnTrees.length];
+}
+
+const waterFrames = 8;
+const waterFrameMs = 250 / 0.6;
+let waves;
+
+export function drawMap(currentPlayer, currentTime) {
     if (!currentPlayer.map) {
         return;
     }
@@ -124,8 +140,8 @@ export function drawMap(currentPlayer, waterSprite, waterFrameIndex, waterFrameS
 
     // Tile type constants
     const WATER = 0;
-    const ELM_TREE = 98;
-    const APPLE_TREE = 99;
+    const TREE_TILE_A = 98;
+    const TREE_TILE_B = 99;
     const SELL_SHOP = 1000;
     const POTION_SHOP = 1002;
     const CRAFTING_STATION = 1003;
@@ -136,14 +152,21 @@ export function drawMap(currentPlayer, waterSprite, waterFrameIndex, waterFrameS
         [POTION_SHOP]: "Potion Shop"
     };
 
-    // Tree type mapping
-    const treeTypes = {
-        [ELM_TREE]: "Green Elm",
-        [APPLE_TREE]: "Apple Tree"
-    };
-
     //Only draw tiles inside the zoomed camera
     const camera = ctx.getTransform();
+    //Scroll one tile per loop beneath the shoreline
+    const water = tileImages[WATER];
+    if (!waves && water?.naturalWidth) waves = ctx.createPattern(water, "repeat");
+    if (waves) {
+        const frame = Math.floor(currentTime / waterFrameMs) % waterFrames;
+        const shift = frame * tileSize / waterFrames;
+        waves.setTransform(new DOMMatrix().translate(origin.x - shift, origin.y));
+        ctx.save();
+        ctx.fillStyle = waves;
+        ctx.fillRect(-camera.e / camera.a, -camera.f / camera.d, canvas.width / camera.a, canvas.height / camera.d);
+        ctx.restore();
+    }
+
     const firstX = Math.max(0, Math.floor((-camera.e / camera.a - left) / tileSize));
     const firstY = Math.max(0, Math.floor((-camera.f / camera.d - top) / tileSize));
     const lastX = Math.ceil(((canvas.width - camera.e) / camera.a - left) / tileSize);
@@ -155,40 +178,7 @@ export function drawMap(currentPlayer, waterSprite, waterFrameIndex, waterFrameS
             const screenX = left + x * tileSize;
             const screenY = top + y * tileSize;
 
-            // Draw water tiles where map value is 0
-            if (tileValue === WATER) {
-                if (waterSprite && waterSprite.complete) {
-                    ctx.drawImage(
-                        waterSprite,
-                        waterFrameIndex * waterFrameSize, 0, // Source x, y
-                        waterFrameSize, waterFrameSize,      // Source width, height
-                        screenX, screenY,                     // Destination x, y
-                        tileSize, tileSize                    // Destination width, height
-                    );
-                } else {
-                    // Fallback to blue fill if sprite not loaded yet
-                    ctx.fillStyle = "#4287f5";
-                    ctx.fillRect(screenX, screenY, tileSize, tileSize);
-                }
-                continue; // Skip to next tile
-            }
-
-            // For tiles 100-999, draw water underneath first
-            if (tileValue >= 100 && tileValue < 1000) {
-                if (waterSprite && waterSprite.complete) {
-                    ctx.drawImage(
-                        waterSprite,
-                        waterFrameIndex * waterFrameSize, 0, // Source x, y
-                        waterFrameSize, waterFrameSize,      // Source width, height
-                        screenX, screenY,                     // Destination x, y
-                        tileSize, tileSize                    // Destination width, height
-                    );
-                } else {
-                    // Fallback to blue fill if sprite not loaded yet
-                    ctx.fillStyle = "#4287f5";
-                    ctx.fillRect(screenX, screenY, tileSize, tileSize);
-                }
-            }
+            if (tileValue === WATER) continue;
 
             // Draw base tile
             let baseTile;
@@ -209,7 +199,10 @@ export function drawMap(currentPlayer, waterSprite, waterFrameIndex, waterFrameS
             }
 
             //Draw trees and shops
-            const objectName = shopTypes[tileValue] || treeTypes[tileValue];
+            const isTree = tileValue === TREE_TILE_A || tileValue === TREE_TILE_B;
+            const objectName = isTree
+                ? spawnTreeAt(currentPlayer.mapX + x - centerTileX, currentPlayer.mapY + y - centerTileY)
+                : shopTypes[tileValue];
             if (objectName) {
                 const objectImg = objectImages[objectName];
                 if (objectImg && objectImg.complete) {
@@ -540,73 +533,26 @@ export function drawPlayer(player, isCurrentPlayer, currentPlayer, sprite) { //D
         }
     }
 
-    // Check if player is in a boat
+    //The player and boat share the same direction rows
+    const direction = player.direction.split("-")[0];
+    const row = { down: 0, left: 1, right: 2, up: 3 }[direction] ?? 0;
+    const sourceY = row * tileSize;
     if (player.inBoat) {
-        // Use boat sprite with animations
-        const boatImage = boatSprite.image;
-        const frameSize = boatSprite.frameSize;
-
-        // Determine which row of the sprite sheet to use based on direction
-        // Sprite sheet order: up, down, left, right
-        let sourceY;
-        if (player.direction === "up" || player.direction === "up-left" || player.direction === "up-right") {
-            sourceY = 0; // up row
-        } else if (player.direction === "down" || player.direction === "down-left" || player.direction === "down-right") {
-            sourceY = 1; // down row
-        } else if (player.direction === "left") {
-            sourceY = 2; // left row
-        } else if (player.direction === "right") {
-            sourceY = 3; // right row
-        } else {
-            sourceY = 1; // Default to down
+        const boat = boatSprite.image;
+        if (boat?.naturalWidth) {
+            ctx.drawImage(boat, 0, sourceY, tileSize, tileSize, screenX, screenY, tileSize, tileSize);
         }
-
-        // Calculate source position in sprite sheet
-        const sourceX = player.frameIndex * frameSize;
-        sourceY *= frameSize;
-
-        // Check if boat sprite is loaded
-        if (boatImage && boatImage.complete && boatImage.naturalHeight > 0) {
-            try {
-                drawCombatSprite(player, boatImage, sourceX, sourceY, frameSize, screenX, screenY);
-            } catch (error) {
-                console.error('Failed to draw boat sprite:', error);
-            }
-        }
-    } else {
-        // Use regular player sprites with animations
-        const spritePath = sprite[0];
-        const spriteSize = 64;
-
-        const frameWidth = spriteSize;
-        const frameHeight = spriteSize;
-        const sourceX = player.frameIndex * frameWidth;
-        let sourceY;
-
-        if (player.direction == "down" || player.direction == "down-left" || player.direction == "down-right") {
-            sourceY = 0
-        } else if (player.direction == "left") {
-            sourceY = 1
-        } else if (player.direction == "right") {
-            sourceY = 2
-        } else if (player.direction == "up" || player.direction == "up-left" || player.direction == "up-right") {
-            sourceY = 3
-        }
-
-        sourceY *= frameHeight;
-        //Check if image is loaded
-        if (!spritePath.complete || spritePath.naturalHeight === 0) {
-            console.warn('Image not ready, skipping draw');
-            return;
-        }
-
-        try {
-            drawCombatSprite(player, spritePath, sourceX, sourceY, spriteSize, screenX, screenY);
-            drawEquipment(player, sourceX, sourceY, screenX, screenY);
-        } catch (error) {
-            console.error('DrawImage failed:', error);
+        if (player.action === "walk") {
+            player = { ...player, action: "idle", frameIndex: 0 };
+            sprite = playerImages.idle;
         }
     }
+
+    const spritePath = sprite[0];
+    if (!spritePath.complete || !spritePath.naturalHeight) return;
+    const sourceX = player.frameIndex * tileSize;
+    drawCombatSprite(player, spritePath, sourceX, sourceY, tileSize, screenX, screenY);
+    drawEquipment(player, sourceX, sourceY, screenX, screenY);
 
     if (!isCurrentPlayer) {
         playerNames.push({
@@ -692,6 +638,11 @@ export function drawEnemy(enemy, currentPlayer, sprite) {
     );
 }
 
+const smallPlants = new Set();
+for (const [name, path] of Object.entries(objectImages)) {
+    if (path.includes("/flower/") || path.includes("/mushroom/")) smallPlants.add(name);
+}
+
 export function drawObject(object, currentPlayer) {
     const origin = getTileOrigin(currentPlayer);
     const screenX = origin.x + object.mapX * tileSize;
@@ -734,10 +685,12 @@ export function drawObject(object, currentPlayer) {
         ctx.filter = `brightness(${darkenAmount})`;
     }
 
-    ctx.drawImage(img, screenX, screenY, tileSize, tileSize);
+    const size = smallPlants.has(object.name) ? tileSize / 3 : tileSize;
+    const inset = (tileSize - size) / 2;
+    ctx.drawImage(img, screenX + inset, screenY + inset, size, size);
 
     ctx.restore();
-    drawHealthBar(object, screenX, screenY);
+    drawHealthBar(object, screenX, screenY - inset);
 }
 
 export function drawDrop(drop, currentPlayer) { //Draw drop

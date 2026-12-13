@@ -1,4 +1,5 @@
 export const tileSources = {
+	0: "../assets/map/Water/water.png",
 	//Main tile images
 	1: "../assets/map/Sand/center.png",
 	2: "../assets/map/Plains/center.png",
@@ -305,9 +306,7 @@ export function getWeaponImage(path, action) {
 }
 
 export const boatSprite = {
-	path: "../assets/player_sprite/boat/boat-sprite.png",
-	frameSize: 64,
-	frameCount: 5
+	path: "../assets/player/boat/boat.png"
 };
 
 export const equipmentSlots = [

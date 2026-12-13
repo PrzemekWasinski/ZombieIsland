@@ -1,5 +1,5 @@
 import { drawButton, drawClose } from "./ui.js";
-import { equipmentSlots, DEFAULT_EQUIPMENT, loadImages, sprites, playerImages, boatSprite } from "./images.js";
+import { equipmentSlots, DEFAULT_EQUIPMENT, loadImages, sprites, playerImages } from "./images.js";
 import {
 	setGameFont, drawGameText, drawControls, drawArmourTooltip, drawCrafting, applyCameraZoom, drawDamageNumbers, drawMap, drawPlayer, drawPlayerNames, drawEnemy, drawDrop, drawObject, menuCloseButton, drawInventory, drawDraggedItem, isNearby,
 	drawInteractionPrompt, drawHUD, drawShopInventory, drawChatBox, drawPickupNotifications, drawChatToggleButton,
@@ -414,14 +414,7 @@ export function startGame({ userId, token }) {
 	const minimapImage = new Image();
 	minimapImage.src = "../assets/HUD/map.png";
 
-	// Load water sprite animation
-	const waterSprite = new Image();
-	waterSprite.src = "../assets/map/Water/water-sprite.png";
-	let waterFrameIndex = 0;
-	let waterFrameTimer = 0;
-	const WATER_FRAME_DELAY = 500; // 500ms between frames
-	const WATER_FRAME_SIZE = 64;
-	const WATER_FRAME_COUNT = 4;
+
 
 	let globalChatMessages = []; // Global chat message queue
 	const damageNumbers = [];
@@ -1215,20 +1208,13 @@ export function startGame({ userId, token }) {
 			}
 		}
 
-		//Animate water
-		waterFrameTimer += deltaTime * 1000;
-		if (waterFrameTimer >= WATER_FRAME_DELAY) {
-			waterFrameTimer = 0;
-			waterFrameIndex = (waterFrameIndex + 1) % WATER_FRAME_COUNT;
-		}
-
-		// Clear canvas
-		ctx.clearRect(0, 0, canvas.width, canvas.height);
+		ctx.fillStyle = "#287eae";
+		ctx.fillRect(0, 0, canvas.width, canvas.height);
 
 		ctx.save();
 		applyCameraZoom(currentPlayer, CAMERA_ZOOM);
 
-		drawMap(currentPlayer, waterSprite, waterFrameIndex, WATER_FRAME_SIZE);
+		drawMap(currentPlayer, currentTime);
 
 		//Draw other players
 		for (const id of nearbyCache.players) {
@@ -1238,38 +1224,11 @@ export function startGame({ userId, token }) {
 			//Ensure player has valid defaults before drawing
 			ensurePlayerDefaults(player);
 
-			// Use boat frame count if in boat, otherwise use player sprite frame count
-			let frameAmount;
-			if (player.inBoat) {
-				frameAmount = boatSprite.frameCount;
-			} else {
-				const sprite = playerImages[player.action];
-				if (!sprite) continue;
-				frameAmount = sprite[1];
-			}
-
-			if (player.inBoat) {
-				// Boat animation - only animate if moving (action is "walk")
-				if (player.action === "walk") {
-					player.frameTimer += deltaTime * 1000;
-					let loopTime = 500; // Slower boat animation
-					const frameDelay = loopTime / frameAmount;
-
-					if (player.frameTimer >= frameDelay) {
-						player.frameTimer = 0;
-						player.frameIndex = (player.frameIndex + 1) % frameAmount;
-					}
-				} else {
-					// When idle in boat, stay on frame 0
-					player.frameIndex = 0;
-					player.frameTimer = 0;
-				}
-			} else if (player.action === "idle") {
+			if (!playerImages[player.action]) continue;
+			const frameAmount = playerImages[player.action][1];
+			if (player.action === "idle" || (player.inBoat && player.action === "walk")) {
 				player.frameIndex = 0;
 				player.frameTimer = 0;
-				if (player.direction === "up") {
-					frameAmount = 4;
-				}
 			} else if (player.action === "attack") {
 				animateSwing(player, deltaTime);
 			} else {
@@ -1344,37 +1303,12 @@ export function startGame({ userId, token }) {
 				player.attackEndTime = null;
 			}
 
-			// Use boat frame count if in boat, otherwise use player sprite frame count
-			let frameAmount;
-			if (player.inBoat) {
-				frameAmount = boatSprite.frameCount;
-			} else {
-				const sprite = playerImages[player.action];
-				if (!sprite) {
-					ctx.restore();
-					return;
-				}
-				frameAmount = sprite[1];
+			if (!playerImages[player.action]) {
+				ctx.restore();
+				return;
 			}
-
-			if (player.inBoat) {
-				// Boat animation - only animate if moving (action is "walk")
-				if (player.action === "walk") {
-					player.frameTimer += deltaTime * 1000;
-					let loopTime = 800; // Slower boat animation
-					const frameDelay = loopTime / frameAmount;
-
-					if (player.frameTimer >= frameDelay) {
-						player.frameTimer = 0;
-						player.frameIndex = (player.frameIndex + 1) % frameAmount;
-					}
-				} else {
-					// When idle in boat, stay on frame 0
-					player.frameIndex = 0;
-					player.frameTimer = 0;
-				}
-			} else if (player.action === "idle") {
-				// For idle, keep frame at 0 (still frame)
+			const frameAmount = playerImages[player.action][1];
+			if (player.action === "idle" || (player.inBoat && player.action === "walk")) {
 				player.frameIndex = 0;
 				player.frameTimer = 0;
 			} else if (player.action === "attack") {
