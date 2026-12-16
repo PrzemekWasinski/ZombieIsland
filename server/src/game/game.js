@@ -132,7 +132,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 // Roll multiple times based on the roll property
                 for (let r = 0; r < rolls; r++) {
                     const rand = Math.floor(Math.random() * 100) + 1;
-                    if (rand < possibleDrop.chance) {
+                    if (rand <= possibleDrop.chance) {
                         const dropID = getNextDropID();
                         spawnDrop(possibleDrop, enemy.pixelX, enemy.pixelY, dropID, drops, TILE_SIZE);
                         newDrops.add(dropID); //Track new drop
@@ -258,11 +258,12 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
             } else {
                 let velocityX = 0;
                 let velocityY = 0;
+                const moveSpeed = player.effects.swiftness > currentTime ? player.speed * 1.2 : player.speed;
 
-                if (player.movingUp) velocityY = -player.speed;
-                else if (player.movingDown) velocityY = player.speed;
-                if (player.movingLeft) velocityX = -player.speed;
-                else if (player.movingRight) velocityX = player.speed;
+                if (player.movingUp) velocityY = -moveSpeed;
+                else if (player.movingDown) velocityY = moveSpeed;
+                if (player.movingLeft) velocityX = -moveSpeed;
+                else if (player.movingRight) velocityX = moveSpeed;
 
                 // Calculate direction based on movement
                 if (player.movingUp) player.direction = "up";
@@ -436,7 +437,8 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 else if (!enemy.direction) enemy.direction = "down";
 
                 enemy.nextAttackTime = currentTime + enemy.attackInterval;
-                attackTarget.health = Math.max(0, attackTarget.health - enemy.damage);
+                const guard = attackTarget.effects.guard > currentTime ? 2 : 0;
+                attackTarget.health = Math.max(0, attackTarget.health - Math.max(1, enemy.damage - guard));
                 attackTarget.lastDamagedTime = currentTime;
                 attackTarget.healthChanged = true;
                 attackTarget.hit = true;

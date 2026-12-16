@@ -203,7 +203,93 @@ const waterFrames = 8;
 const waterFrameMs = 250 / 0.6;
 let waves;
 
-export function drawMap(currentPlayer, currentTime) {
+const wakeLifetime = 540;
+
+export function updatePlayerMotion(player, now, deltaTime) {
+    const x = player.pixelX;
+    const y = player.pixelY;
+    const motion = player.motion;
+    const dx = x - player.renderPixelX;
+    const dy = y - player.renderPixelY;
+    if (!motion || motion.inBoat !== player.inBoat || player.knockbackFacing ||
+        Math.hypot(dx, dy) > tileSize || deltaTime >= 0.1) {
+        player.renderPixelX = x;
+        player.renderPixelY = y;
+        player.motion = { x, y, inBoat: player.inBoat, stride: 0, walking: false };
+        if (player.inBoat) player.boatMotion = { lastX: x, lastY: y, wake: [], bob: 0 };
+        else delete player.boatMotion;
+        return;
+    }
+
+    //Smooth server steps while keeping the actual position unchanged
+    const response = player.inBoat ? 42 : 55;
+    const blend = 1 - Math.exp(-response * deltaTime);
+    motion.x += (x - motion.x) * blend;
+    motion.y += (y - motion.y) * blend;
+    const stepX = (motion.x - player.renderPixelX) * blend;
+    const stepY = (motion.y - player.renderPixelY) * blend;
+    player.renderPixelX += stepX;
+    player.renderPixelY += stepY;
+    if (player.inBoat) {
+        updateBoatMotion(player, now);
+        return;
+    }
+
+    //One walk cycle covers two tiles
+    const distance = Math.hypot(stepX, stepY);
+    if (distance > 16 * deltaTime) {
+        motion.stride = (motion.stride + distance / (2 * tileSize)) % 1;
+        motion.walking = true;
+        motion.lastStep = now;
+    } else if (motion.walking && now - motion.lastStep > 45) {
+        //Keep the stride through brief gaps between server updates
+        motion.walking = false;
+        motion.stride = 0;
+    }
+}
+
+function updateBoatMotion(player, now) {
+    const motion = player.boatMotion;
+    motion.bob = Math.round(1.4 * Math.sin(now * 0.003));
+
+    //Space the foam by distance so it follows turns at any frame rate
+    const wake = motion.wake;
+    while (wake.length && now - wake[0].time >= wakeLifetime) wake.shift();
+    const dx = player.renderPixelX - motion.lastX;
+    const dy = player.renderPixelY - motion.lastY;
+    const distance = Math.hypot(dx, dy);
+    if (distance < 6) return;
+    const ux = dx / distance;
+    const uy = dy / distance;
+    for (let step = 6; step <= distance; step += 6) {
+        motion.lastX += ux * 6;
+        motion.lastY += uy * 6;
+        wake.push({ x: motion.lastX, y: motion.lastY + 7, ux, uy, time: now });
+    }
+}
+
+function drawWake(wake, origin, now) {
+    ctx.save();
+    for (const point of wake) {
+        const age = (now - point.time) / wakeLifetime;
+        const spread = 8 + 20 * age;
+        const x = origin.x + point.x - point.ux * 8;
+        const y = origin.y + point.y - point.uy * 8;
+        ctx.globalAlpha = 0.8 * (1 - age);
+        ctx.fillStyle = "#a9ecff";
+        for (const side of [-1, 1]) {
+            const px = Math.round(x - point.uy * spread * side);
+            const py = Math.round(y + point.ux * spread * side);
+            ctx.fillRect(px - 2, py, 5, 2);
+            ctx.fillRect(px, py - 1, 2, 1);
+        }
+        ctx.globalAlpha *= 0.4;
+        ctx.fillRect(Math.round(x) - 2, Math.round(y), 4, 2);
+    }
+    ctx.restore();
+}
+
+export function drawMap(currentPlayer, currentTime, players) {
     if (!currentPlayer.map) {
         return;
     }
@@ -224,6 +310,7 @@ export function drawMap(currentPlayer, currentTime) {
     const POTION_SHOP = 1002;
     const CRAFTING_STATION = 1003;
     const CUSTOMISATION_STATION = 1004;
+    const SMELTING_STATION = 1005;
     const FLOOR_TILE = 3;
 
     const shopTypes = {
@@ -237,13 +324,18 @@ export function drawMap(currentPlayer, currentTime) {
     const water = tileImages[WATER];
     if (!waves && water?.naturalWidth) waves = ctx.createPattern(water, "repeat");
     if (waves) {
-        const frame = Math.floor(currentTime / waterFrameMs) % waterFrames;
-        const shift = frame * tileSize / waterFrames;
+        const frame = (currentTime / waterFrameMs) % waterFrames;
+        const shift = Math.round(frame * tileSize / waterFrames);
         waves.setTransform(new DOMMatrix().translate(origin.x - shift, origin.y));
         ctx.save();
         ctx.fillStyle = waves;
         ctx.fillRect(-camera.e / camera.a, -camera.f / camera.d, canvas.width / camera.a, canvas.height / camera.d);
         ctx.restore();
+    }
+
+    for (const id in players) {
+        const wake = players[id].boatMotion?.wake;
+        if (wake?.length) drawWake(wake, origin, currentTime);
     }
 
     const firstX = Math.max(0, Math.floor((-camera.e / camera.a - left) / tileSize));
@@ -271,8 +363,10 @@ export function drawMap(currentPlayer, currentTime) {
                 ctx.drawImage(baseTile, screenX, screenY, tileSize, tileSize);
             }
 
-            if (tileValue === CRAFTING_STATION || tileValue === CUSTOMISATION_STATION) {
-                ctx.fillStyle = tileValue === CUSTOMISATION_STATION ? "#0000ff" : "#ff0000";
+            if (tileValue === CRAFTING_STATION || tileValue === CUSTOMISATION_STATION || tileValue === SMELTING_STATION) {
+                ctx.fillStyle = "#ff0000";
+                if (tileValue === CUSTOMISATION_STATION) ctx.fillStyle = "#0000ff";
+                if (tileValue === SMELTING_STATION) ctx.fillStyle = "#ff8a16";
                 ctx.fillRect(screenX, screenY, tileSize, tileSize);
                 continue;
             }
@@ -447,7 +541,32 @@ function clothingPose(action, row, frame) {
 
 const clothingSheets = new WeakMap();
 
-function tintClothing(layer, hex) {
+const armourPalettes = new WeakMap();
+
+function iconPalette(icon) {
+    if (!icon?.naturalWidth || icon.dataset.placeholder) return null;
+    if (armourPalettes.has(icon)) return armourPalettes.get(icon);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = icon.naturalWidth;
+    canvas.height = icon.naturalHeight;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(icon, 0, 0);
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const palette = [];
+    for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] < 200) continue;
+        const [r, g, b] = pixels.subarray(i, i + 3);
+        palette.push({ r, g, b, light: 0.3 * r + 0.6 * g + 0.1 * b });
+    }
+    //Keep repeated colours so the main fabric matches the dominant shades
+    palette.sort((a, b) => a.light - b.light);
+    armourPalettes.set(icon, palette);
+    return palette;
+}
+
+function tintClothing(layer, hex, icon) {
+    const palette = iconPalette(icon);
     const { width, height } = layer.canvas;
     const pixels = layer.getImageData(0, 0, width, height);
     const data = pixels.data;
@@ -466,11 +585,19 @@ function tintClothing(layer, hex) {
         lightest = Math.max(lightest, shade);
     }
 
-    //Keep outlines black and lift the midtones
+    //Match shadows and highlights to the equipped piece
     for (let i = 0; i < data.length; i += 4) {
         if (!data[i + 3]) continue;
         const shade = (data[i] + data[i + 1] + data[i + 2]) / 3;
         const amount = lightest === darkest ? 1 : Math.sqrt((shade - darkest) / (lightest - darkest));
+        if (palette?.length) {
+            const shadeIndex = Math.round((0.05 + amount * 0.86) * (palette.length - 1));
+            const pixel = palette[shadeIndex];
+            data[i] = pixel.r;
+            data[i + 1] = pixel.g;
+            data[i + 2] = pixel.b;
+            continue;
+        }
         data[i] = red * amount;
         data[i + 1] = green * amount;
         data[i + 2] = blue * amount;
@@ -478,11 +605,27 @@ function tintClothing(layer, hex) {
     layer.putImageData(pixels, 0, 0);
 }
 
-function getClothingSheet(image, slot, action, hex) {
+function swordSheet(image, hex) {
+    if (!hex) return image;
+    if (!clothingSheets.has(image)) clothingSheets.set(image, new Map());
+    const sheets = clothingSheets.get(image);
+    if (!sheets.has(hex)) {
+        const sheet = document.createElement("canvas");
+        sheet.width = image.naturalWidth;
+        sheet.height = image.naturalHeight;
+        const layer = sheet.getContext("2d");
+        layer.drawImage(image, 0, 0);
+        tintClothing(layer, hex);
+        sheets.set(hex, sheet);
+    }
+    return sheets.get(hex);
+}
+
+function getClothingSheet(image, slot, action, style) {
     if (image.naturalWidth !== tileSize) return image;
     if (!clothingSheets.has(image)) clothingSheets.set(image, new Map());
     const sheets = clothingSheets.get(image);
-    const key = slot + action + hex;
+    const key = slot + action + style?.name;
     if (sheets.has(key)) return sheets.get(key);
 
     const sheet = document.createElement("canvas");
@@ -513,7 +656,7 @@ function getClothingSheet(image, slot, action, hex) {
             layer.drawImage(image, split, y + 40, tileSize - split, 24, x + split + offsets.rightX, rightY, tileSize - split, 24);
         }
     }
-    if (hex) tintClothing(layer, hex);
+    if (style) tintClothing(layer, style.hex, itemImages[style.name]);
     sheets.set(key, sheet);
     return sheet;
 }
@@ -560,26 +703,26 @@ function drawEquipment(player, sourceX, sourceY, screenX, screenY, target = ctx)
             if (hair) drawCombatSprite(player, hair, 0, sourceY, tileSize, headX, headY, target);
             continue;
         }
-        const hex = player.armourColours?.[slot];
-        const path = hex ? armourLayers[slot] : player.equipment?.[slot];
+        const style = player.equipmentStyles?.[slot];
+        const path = armourLayers[slot] && style ? armourLayers[slot] : player.equipment?.[slot];
         if (!path) continue;
         if (slot === "weapon") {
             const weapon = getWeaponImage(path, player.action);
             if (weapon?.complete && weapon.naturalWidth) {
-                drawCombatSprite(player, weapon, sourceX, sourceY, tileSize, screenX, screenY, target);
+                drawCombatSprite(player, swordSheet(weapon, style?.hex), sourceX, sourceY, tileSize, screenX, screenY, target);
             }
             continue;
         }
         const image = getEquipmentImage(path);
         if (!image.complete || !image.naturalWidth) continue;
 
-        const sheet = getClothingSheet(image, slot, player.action, hex);
+        const sheet = getClothingSheet(image, slot, player.action, style);
         const frameX = sheet.width >= sourceX + tileSize ? sourceX : 0;
         drawCombatSprite(player, sheet, frameX, sourceY, tileSize, screenX, screenY, target);
     }
 }
 
-export function drawAppearancePreview(canvas, appearance, row, armourColours, previewStyle) {
+export function drawAppearancePreview(canvas, appearance, row, equipmentStyles, previewStyle) {
     const target = canvas.getContext("2d");
     target.clearRect(0, 0, canvas.width, canvas.height);
     const idle = playerImages.idle[0];
@@ -588,7 +731,7 @@ export function drawAppearancePreview(canvas, appearance, row, armourColours, pr
     const y = (canvas.height - tileSize) / 2 + (canvas.width < 30 ? 5 : 0);
     const sourceY = row * tileSize;
     target.drawImage(bodySheet(idle, appearance), 0, sourceY, tileSize, tileSize, x, y, tileSize, tileSize);
-    drawEquipment({ appearance, armourColours, previewStyle, frameIndex: 0, action: "idle" }, 0, sourceY, x, y, target);
+    drawEquipment({ appearance, equipmentStyles, previewStyle, frameIndex: 0, action: "idle" }, 0, sourceY, x, y, target);
 }
 
 export function drawPlayer(player, isCurrentPlayer, currentPlayer, sprite) { //Draw player
@@ -598,6 +741,12 @@ export function drawPlayer(player, isCurrentPlayer, currentPlayer, sprite) { //D
     } else if (player.action === "attack" && player.swingAction === "walk_attack") {
         player = { ...player, action: "walk_attack" };
         sprite = playerImages.walk_attack;
+    } else if (player.motion && (player.action === "walk" || player.action === "idle")) {
+        const action = player.motion.walking ? "walk" : "idle";
+        if (action !== player.action) {
+            player = { ...player, action };
+            sprite = playerImages[action];
+        }
     }
     let screenX, screenY;
     if (isCurrentPlayer) { //You
@@ -626,13 +775,10 @@ export function drawPlayer(player, isCurrentPlayer, currentPlayer, sprite) { //D
     const row = { down: 0, left: 1, right: 2, up: 3 }[direction] ?? 0;
     const sourceY = row * tileSize;
     if (player.inBoat) {
+        screenY += player.boatMotion?.bob ?? 0;
         const boat = boatSprite.image;
         if (boat?.naturalWidth) {
             ctx.drawImage(boat, 0, sourceY, tileSize, tileSize, screenX, screenY, tileSize, tileSize);
-        }
-        if (player.action === "walk") {
-            player = { ...player, action: "idle", frameIndex: 0 };
-            sprite = playerImages.idle;
         }
     }
 
@@ -831,8 +977,15 @@ function drawEquipmentSlots(x, y, equipmentSlots, drag) {
 const panelWidth = 960;
 const panelHeight = 600;
 
-export function drawArmourTooltip(armour, hover) {
-    const width = 210;
+function itemStat(item) {
+    if (item.maxHealth) return "+" + item.maxHealth + " Max Health";
+    if (item.damage) return "+" + item.damage + " Damage";
+    if (item.healthRestore) return "Restores " + item.healthRestore + " HP";
+    return item.description;
+}
+
+export function drawItemTooltip(item, hover) {
+    const width = 268;
     const height = 76;
     const x = hover.x + width + 16 < canvas.width ? hover.x + 16 : hover.x - width - 16;
     const y = hover.y > height + 12 ? hover.y - height - 12 : hover.y + 12;
@@ -842,23 +995,36 @@ export function drawArmourTooltip(armour, hover) {
     ctx.textAlign = "left";
     setGameFont(18);
     ctx.fillStyle = "#ffd76b";
-    drawGameText(armour.name, x + 14, y + 23, width - 28);
+    drawGameText(item.name, x + 14, y + 23, width - 28);
     ctx.fillStyle = "#a6efae";
-    drawGameText("+" + armour.maxHealth + " Max Health", x + 14, y + 52);
+    drawGameText(itemStat(item) ?? "Crafting material", x + 14, y + 52, width - 28);
     ctx.restore();
 }
 
-export function drawCrafting({ tab, recipes, pending, message }, inventory, hover) {
+export function recipeList(count, smelting) {
+    const height = smelting ? 404 : 300;
+    return {
+        x: halfCanvasWidth - panelWidth / 2 + 24,
+        y: halfCanvasHeight - panelHeight / 2 + (smelting ? 126 : 214),
+        width: panelWidth - 48,
+        height,
+        maxScroll: Math.max(0, count * 104 - 12 - height)
+    };
+}
+
+export function drawCrafting({ tab, smelting, scroll = 0, shop, currency, recipes, pending, message }, inventory, hover) {
     const left = halfCanvasWidth - panelWidth / 2;
     const top = halfCanvasHeight - panelHeight / 2;
     const buttons = [];
     ctx.save();
-    drawMenuFrame(left, top, panelWidth, panelHeight, "forge");
+    drawMenuFrame(left, top, panelWidth, panelHeight, shop ? "potion" : "forge");
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#ffd76b";
     setGameFont(28);
-    drawGameText("Crafting", halfCanvasWidth, top + 32);
+    const title = shop ? shop.name : smelting ? "Smelting" : "Crafting";
+    drawGameText(title, halfCanvasWidth, top + 32);
+    if (shop) drawShopBalance(currency, inventory[currency]?.itemAmount ?? 0, left + panelWidth - 222, top + 16);
 
     function button(label, x, y, width, height) {
         buttons.push({ label, x, y, width, height });
@@ -874,53 +1040,87 @@ export function drawCrafting({ tab, recipes, pending, message }, inventory, hove
     }
 
     button("X", left + panelWidth - 58, top + 12, 44, 44);
-    const tabs = ["Weapons", "Armour", "Potions"];
-    const tabWidth = (panelWidth - 48 - 12 * (tabs.length - 1)) / tabs.length;
-    tabs.forEach((label, index) => button(label, left + 24 + index * (tabWidth + 12), top + 88, tabWidth, 52));
+    if (!smelting) {
+        const tabs = Object.keys(recipes);
+        const tabWidth = (panelWidth - 48 - 12 * (tabs.length - 1)) / tabs.length;
+        tabs.forEach((label, index) => button(label, left + 24 + index * (tabWidth + 12), top + 88, tabWidth, 52));
+    }
+    const header = top + (smelting ? 68 : 156);
     ctx.fillStyle = "#1c151b";
-    ctx.fillRect(left + 24, top + 156, panelWidth - 48, panelHeight - 180);
+    ctx.fillRect(left + 24, header, panelWidth - 48, top + panelHeight - 24 - header);
     setGameFont(20);
-    if (tab === "Armour") {
+    if (shop && tab === "Buy") {
+        drawShopInventory(shop.inventory, left, top, currency, buttons);
+    } else if (recipes[tab]?.length) {
         ctx.textAlign = "left";
         ctx.fillStyle = "#ffd76b";
-        drawGameText("Armour", left + 48, top + 186);
-        drawGameText("Materials (owned / required)", left + 420, top + 186);
+        drawGameText(shop ? "Potions" : smelting ? "Ingots" : tab, left + 48, header + 30);
+        drawGameText("Materials (owned / required)", left + 365, header + 30, 272);
+        const list = recipeList(recipes[tab].length, smelting);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(list.x, list.y, list.width, list.height);
+        ctx.clip();
         let hoveredRecipe;
-        recipes.forEach((armour, index) => {
-            const y = top + 214 + index * 104;
-            if (hover && hover.x >= left + 44 && hover.x < left + panelWidth - 44 &&
-                hover.y >= y && hover.y < y + 92) {
-                hoveredRecipe = armour;
+        recipes[tab].forEach((entry, index) => {
+            const y = header + 58 + index * 104 - scroll;
+            if (y + 92 <= list.y || y >= list.y + list.height) return;
+            if (entry.slot && hover && hover.x >= left + 44 && hover.x < left + 360 &&
+                hover.y >= list.y && hover.y < list.y + list.height && hover.y >= y && hover.y < y + 92) {
+                hoveredRecipe = entry;
             }
-            const materials = Object.entries(armour.recipe);
+            const materials = Object.entries(entry.recipe);
             const enough = materials.every(([name, cost]) => (inventory[name]?.itemAmount ?? 0) >= cost);
             drawButton(left + 44, y, panelWidth - 88, 92, "disabled");
-            const icon = itemImages[armour.name];
+            const icon = itemImages[entry.name];
             if (icon?.naturalWidth) ctx.drawImage(icon, left + 60, y + 14, 64, 64);
             ctx.textAlign = "left";
             ctx.fillStyle = "#ffffff";
-            drawGameText(armour.name, left + 148, y + 46);
+            const stat = itemStat(entry);
+            drawGameText(entry.name, left + 138, y + (stat ? 33 : 46), 215);
+            if (stat) {
+                setGameFont(16);
+                ctx.fillStyle = "#a6efae";
+                drawGameText(stat, left + 138, y + 61, 215);
+            }
             const lineHeight = Math.min(26, 80 / materials.length);
             setGameFont(Math.min(19, lineHeight - 2));
             materials.forEach(([name, cost], row) => {
                 const owned = inventory[name]?.itemAmount ?? 0;
                 const offset = (row - (materials.length - 1) / 2) * lineHeight;
                 ctx.fillStyle = owned >= cost ? "#d6dde8" : "#ff998d";
-                drawGameText(name + "  " + owned + " / " + cost, left + 420, y + 46 + offset, 290);
+                drawGameText(name + "  " + owned + " / " + cost, left + 365, y + 46 + offset, 260);
             });
             setGameFont(20);
 
-            const x = left + panelWidth - 226;
             const enabled = enough && !pending;
-            if (enabled) buttons.push({ recipe: armour.name, x, y: y + 20, width: 160, height: 52 });
-            drawButton(x, y + 20, 160, 52, enabled ? "craft" : "disabled");
-            ctx.textAlign = "center";
-            ctx.fillStyle = enabled ? "#deffdc" : "#949eac";
-            drawGameText("Craft", x + 80, y + 46);
+            const action = smelting ? "Smelt" : "Craft";
+            function actionButton(x, width, max) {
+                const start = Math.max(y + 20, list.y);
+                const end = Math.min(y + 72, list.y + list.height);
+                if (enabled && end > start) buttons.push({ recipe: entry.name, max, x, y: start, width, height: end - start });
+                drawButton(x, y + 20, width, 52, enabled ? "craft" : "disabled");
+                ctx.textAlign = "center";
+                ctx.fillStyle = enabled ? "#deffdc" : "#949eac";
+                drawGameText(max ? action + " Max" : action, x + width / 2, y + 46, width - 16);
+            }
+            actionButton(left + 638, 104, false);
+            actionButton(left + 752, 144, true);
         });
+        ctx.restore();
+        if (list.maxScroll) {
+            const x = list.x + list.width - 15;
+            const thumb = Math.round(list.height ** 2 / (list.height + list.maxScroll));
+            const offset = Math.round(scroll / list.maxScroll * (list.height - thumb));
+            ctx.fillStyle = "#443336";
+            ctx.fillRect(x, list.y, 10, list.height);
+            ctx.fillStyle = "#d59c54";
+            ctx.fillRect(x, list.y + offset, 10, thumb);
+        }
+        ctx.textAlign = "center";
         ctx.fillStyle = "#ffd76b";
-        if (message) drawGameText(message, halfCanvasWidth, top + 548);
-        if (hoveredRecipe) drawArmourTooltip(hoveredRecipe, hover);
+        if (message) drawGameText(message, halfCanvasWidth, top + 552);
+        if (hoveredRecipe) drawItemTooltip(hoveredRecipe, hover);
     } else {
         ctx.fillStyle = "#d6dde8";
         drawGameText("No recipes available yet", halfCanvasWidth, top + 156 + (panelHeight - 180) / 2);
@@ -1030,68 +1230,26 @@ export function drawDraggedItem(item, { x, y }) {
     if (img?.complete && img.naturalWidth) ctx.drawImage(img, x - 32, y - 32, 64, 64);
 }
 
-export function drawShopInventory(inventory, shopName, currency, balance) {
-    const panelX = (canvas.width - panelWidth) / 2;
-    const panelY = (canvas.height - panelHeight) / 2;
-    const theme = shopName === "Potion Shop" ? "potion" : "forge";
-    drawMenuFrame(panelX, panelY, panelWidth, panelHeight, theme);
-    ctx.textBaseline = "alphabetic";
-    // Title text
-    ctx.fillStyle = "#FFD700";
-    setGameFont(28);
-    ctx.textAlign = "center";
-    drawGameText(shopName, panelX + panelWidth / 2, panelY + 40);
-    drawMenuClose();
-    drawShopBalance(currency, balance, panelX + panelWidth - 222, panelY + 10);
-
-    // Item grid settings - calculate to fit evenly
-    const itemSize = 80;
-    const itemsPerRow = 8;
-    const gridPadding = 40; // Padding on left and right
-    const totalGridWidth = panelWidth - (gridPadding * 2);
-    const itemSpacing = (totalGridWidth - (itemsPerRow * itemSize)) / (itemsPerRow - 1);
-    const startX = panelX + gridPadding;
-    const startY = panelY + 80;
-    const rowSpacing = 30; // Space for item name below
-
-    let row = 0;
-    let col = 0;
-
-    for (const item in inventory) {
-        const currentItem = inventory[item];
-        const x = startX + col * (itemSize + itemSpacing);
-        const y = startY + row * (itemSize + itemSpacing + rowSpacing);
-
-        drawSlot(x, y, true, false);
-        // Draw item image
-        const img = itemImages[currentItem.itemName];
-        try {
-            ctx.drawImage(img, x + 8, y + 8, itemSize - 16, itemSize - 16);
-        } catch (error) {
-        }
-
-        const priceText = String(currentItem.itemValue);
-        setGameFont(14);
-        const priceWidth = ctx.measureText(priceText).width + 8;
-        ctx.fillStyle = "#daa520";
-        ctx.fillRect(x + itemSize - priceWidth - 2, y + itemSize - 22, priceWidth + 2, 20);
-        ctx.fillStyle = "black";
-        ctx.textAlign = "right";
-        ctx.fillText(priceText, x + itemSize - 4, y + itemSize - 6);
-        ctx.fillStyle = "white";
+function drawShopInventory(products, left, top, currency, buttons) {
+    const entries = Object.values(products);
+    const width = (panelWidth - 88) / entries.length;
+    entries.forEach((product, index) => {
+        const center = Math.round(left + 44 + width * (index + 0.5));
+        const y = top + 218;
+        drawSlot(center - 40, y, true, false);
+        const icon = itemImages[product.itemName];
+        if (icon?.naturalWidth) ctx.drawImage(icon, center - 32, y + 8, 64, 64);
         ctx.textAlign = "center";
-        drawGameText(currentItem.itemName, x + itemSize / 2, y + itemSize + 18, itemSize + itemSpacing - 6);
-
-        // Store position for click detection
-        currentItem.xPosition = x;
-        currentItem.yPosition = y;
-
-        col++;
-        if (col >= itemsPerRow) {
-            col = 0;
-            row++;
-        }
-    }
+        ctx.fillStyle = "#fff0cb";
+        drawGameText(product.itemName, center, y + 112, width - 16);
+        ctx.fillStyle = "#ffd76b";
+        drawGameText(product.itemValue + " " + currency, center, y + 150);
+        drawButton(center - 90, y + 194, 180, 52, "craft");
+        ctx.fillStyle = "#deffdc";
+        drawGameText("Buy", center, y + 220);
+        buttons.push({ purchase: product.itemName, x: center - 40, y, width: 80, height: 80 });
+        buttons.push({ purchase: product.itemName, x: center - 90, y: y + 194, width: 180, height: 52 });
+    });
 }
 
 export function drawInteractionPrompt(prompt, isMobile) {
@@ -1144,6 +1302,15 @@ export function drawHUD(player) {
     ctx.textBaseline = "alphabetic";
     drawGameText(`HP: ${Math.floor(player.health)}/${player.maxHealth}`, healthBarX + barWidth / 2, healthBarY + 18);
 
+    let y = padding + hudHeight + 6;
+    for (const [effect, expiry] of Object.entries(player.effects ?? {})) {
+        const seconds = Math.ceil((expiry - Date.now()) / 1000);
+        if (seconds <= 0) continue;
+        drawButton(padding, y, hudWidth, 30, "disabled");
+        ctx.fillStyle = "#a6efae";
+        drawGameText(effect.toUpperCase() + "  " + seconds + "s", padding + hudWidth / 2, y + 20);
+        y += 32;
+    }
 }
 
 function drawChatInput(x, y, width, height, message) {

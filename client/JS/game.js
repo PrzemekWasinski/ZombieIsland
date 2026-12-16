@@ -2,9 +2,9 @@ import { createCustomiser } from "./customise.js";
 import { drawButton, drawClose } from "./ui.js";
 import { equipmentSlots, DEFAULT_EQUIPMENT, loadImages, sprites, playerImages } from "./images.js";
 import {
-	setGameFont, drawGameText, drawPauseMenu, drawArmourTooltip, drawCrafting, applyCameraZoom, drawDamageNumbers, drawMap, drawPlayer, drawPlayerNames, drawEnemy, drawDrop, drawObject, menuCloseButton, drawInventory, drawDraggedItem, isNearby,
-	drawInteractionPrompt, drawHUD, drawShopInventory, drawChatBox, drawPickupNotifications, drawChatToggleButton,
-	getWorldTime, drawWorldLighting, drawMinimap, drawMobileChatBox, drawMobileKeyboard
+	setGameFont, drawGameText, drawPauseMenu, drawItemTooltip, drawCrafting, recipeList, applyCameraZoom, drawDamageNumbers, drawMap, drawPlayer, drawPlayerNames, drawEnemy, drawDrop, drawObject, menuCloseButton, drawInventory, drawDraggedItem, isNearby,
+	drawInteractionPrompt, drawHUD, drawChatBox, drawPickupNotifications, drawChatToggleButton,
+	getWorldTime, drawWorldLighting, drawMinimap, drawMobileChatBox, drawMobileKeyboard, updatePlayerMotion
 } from "./functions.js"
 
 export function startGame({ userId, token, logout, saveAppearance }) {
@@ -58,6 +58,23 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 			if (inPauseMenu) return handlePauseClick(e);
 			mouseLeftX = (e.clientX - rect.left) * scaleX;
 			mouseLeftY = (e.clientY - rect.top) * scaleY;
+			const list = listAt(e);
+			if (list?.maxScroll && itemPointer(e).x >= list.x + list.width - 20) {
+				const thumb = list.height ** 2 / (list.height + list.maxScroll);
+				const y = itemPointer(e).y - list.y;
+				const offset = y - crafting.scroll * list.height / (list.height + list.maxScroll);
+				const grip = offset >= 0 && offset <= thumb ? offset : thumb / 2;
+				const menu = crafting;
+				function move(event) {
+					if (crafting !== menu) return;
+					const position = itemPointer(event).y - list.y - grip;
+					scrollList(position * list.maxScroll / (list.height - thumb), list);
+				}
+				move(e);
+				window.addEventListener("mousemove", move);
+				window.addEventListener("mouseup", () => window.removeEventListener("mousemove", move), { once: true });
+				return;
+			}
 			if (closeMenuAt(e) || handleCraftingInput(e)) return;
 			if (!beginItemDrag(e, "mouse")) mouseLeftClicked = true;
 		}
@@ -77,6 +94,13 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		if (inPauseMenu) return handlePauseClick(e.changedTouches[0]);
 		for (let i = 0; i < e.changedTouches.length; i++) {
 			const touch = e.changedTouches[i];
+			const list = listAt(touch);
+			if (list) {
+				if (!crafting.swipe) {
+					crafting.swipe = { id: touch.identifier, y: itemPointer(touch).y, scroll: crafting.scroll, list };
+				}
+				continue;
+			}
 			if (closeMenuAt(touch) || handleCraftingInput(touch) || beginItemDrag(touch, touch.identifier)) continue;
 			const touchX = (touch.clientX - rect.left) * scaleX;
 			const touchY = (touch.clientY - rect.top) * scaleY;
@@ -98,6 +122,12 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		e.preventDefault();
 		for (let i = 0; i < e.changedTouches.length; i++) {
 			const touch = e.changedTouches[i];
+			const swipe = crafting?.swipe;
+			if (swipe?.id === touch.identifier) {
+				crafting.swipe = null;
+				if (!swipe.moved && Math.abs(swipe.y - itemPointer(touch).y) <= 8) handleCraftingInput(touch);
+				continue;
+			}
 			if (finishItemDrag(touch, touch.identifier)) continue;
 			const touchEndX = (touch.clientX - rect.left) * scaleX;
 			const touchEndY = (touch.clientY - rect.top) * scaleY;
@@ -155,29 +185,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 
 
 			if (isTap) {
-				if (inShopInventory) {
-					const now = Date.now();
-					if (now - lastShopPurchaseTime >= SHOP_PURCHASE_COOLDOWN) {
-						for (const item in shopInventory) {
-							const currentItem = shopInventory[item];
-							if (touchEndX >= currentItem.xPosition && touchEndX <= currentItem.xPosition + 80 &&
-							    touchEndY >= currentItem.yPosition && touchEndY <= currentItem.yPosition + 80) {
-
-									socket.send(JSON.stringify({
-										type: "keydown",
-										dir: "buyItem",
-										pressed: true,
-										playerID: userId,
-										item: currentItem.itemName
-									}));
-									lastShopPurchaseTime = now;
-									break;
-							}
-						}
-					}
-				}
-	
-				else if (inSellInventory) {
+				if (inSellInventory) {
 					const now = Date.now();
 					if (now - lastShopPurchaseTime >= SHOP_PURCHASE_COOLDOWN) {
 						for (const item in inventory) {
@@ -210,6 +218,13 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		e.preventDefault();
 		for (let i = 0; i < e.changedTouches.length; i++) {
 			const touch = e.changedTouches[i];
+			const swipe = crafting?.swipe;
+			if (swipe?.id === touch.identifier) {
+				const delta = swipe.y - itemPointer(touch).y;
+				if (Math.abs(delta) > 8) swipe.moved = true;
+				if (swipe.moved) scrollList(swipe.scroll + delta, swipe.list);
+				continue;
+			}
 			if (moveItemDrag(touch, touch.identifier)) continue;
 			const touchX = (touch.clientX - rect.left) * scaleX;
 			const touchY = (touch.clientY - rect.top) * scaleY;
@@ -236,25 +251,66 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		socket.send(JSON.stringify({ type: "keydown", dir: "customise", pressed: true, appearance }));
 	});
 	let armourRecipes = [];
+	let weaponRecipes = [];
+	let itemRecipes = [];
+	let potionRecipes = [];
+	let equipmentRecipes = [];
+	let tooltips = [];
 	const gear = equipmentSlots.map(slot => ({ ...slot, equipped: true, stack: null }));
 	let hover = null;
 	let returnSlot = null;
+
+	function listAt(event) {
+		if (!crafting) return null;
+		const list = recipeList(crafting.recipes[crafting.tab].length, crafting.smelting);
+		if (!list.maxScroll) return null;
+		const { x, y } = itemPointer(event);
+		if (x < list.x || x >= list.x + list.width || y < list.y || y >= list.y + list.height) return null;
+		return list;
+	}
+
+	function scrollList(offset, list) {
+		const scroll = Math.max(0, Math.min(offset, list.maxScroll));
+		if (scroll === crafting.scroll) return;
+		crafting.scroll = scroll;
+		crafting.buttons = [];
+	}
+
+	canvas.addEventListener("wheel", event => {
+		const list = listAt(event);
+		if (!list || event.ctrlKey) return;
+		event.preventDefault();
+		let delta = event.deltaY;
+		if (event.deltaMode === 1) delta *= 32;
+		if (event.deltaMode === 2) delta *= list.height;
+		scrollList(crafting.scroll + delta, list);
+	}, { passive: false });
 
 	function handleCraftingInput(event) {
 		if (!crafting) return false;
 		const { x, y } = itemPointer(event);
 		const button = crafting.buttons.find(b => x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height);
 		if (!button) return false;
-		if (button.recipe) {
+		if (button.purchase) {
+			const now = Date.now();
+			if (isMobile && now - lastShopPurchaseTime < SHOP_PURCHASE_COOLDOWN) return true;
+			lastShopPurchaseTime = now;
+			socket.send(JSON.stringify({ type: "keydown", dir: "buyItem", pressed: true, item: button.purchase, playerID: userId }));
+		} else if (button.recipe) {
 			if (crafting.pending) return true;
 			crafting.pending = true;
-			crafting.message = "Crafting...";
-			socket.send(JSON.stringify({ type: "keydown", dir: "craft", pressed: true, item: button.recipe }));
+			crafting.message = crafting.smelting ? "Smelting..." : "Crafting...";
+			socket.send(JSON.stringify({ type: "keydown", dir: "craft", pressed: true, item: button.recipe, max: button.max }));
 		} else if (button.label === "X") crafting = null;
-		else crafting.tab = button.label;
+		else {
+			crafting.tab = button.label;
+			crafting.scroll = 0;
+			crafting.swipe = null;
+			crafting.buttons = [];
+			crafting.message = "";
+		}
 		return true;
 	}
-	let inShopInventory = false;
 	let inSellInventory = false;
 	let inPauseMenu = false;
 	let pauseButtons = null;
@@ -291,8 +347,6 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 	let chatBoxVisible = true;
 	let minimapVisible = true;
 
-	let shopInventory = {};
-	let shopName = "";
 	let shopCurrency = null;
 	let shopPosition = null; // Store shop position when opened
 	let inventory = {};
@@ -332,15 +386,13 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 	}
 
 	function closeMenuAt(event) {
-		if ((!inInventory && !inShopInventory && !inSellInventory) || mobileKeyboardVisible) return false;
+		if ((!inInventory && !inSellInventory) || mobileKeyboardVisible) return false;
 		const { x, y } = itemPointer(event);
 		const button = menuCloseButton();
 		if (x < button.x || x >= button.x + button.size || y < button.y || y >= button.y + button.size) return false;
 		inInventory = false;
-		inShopInventory = false;
 		inSellInventory = false;
 		shopPosition = null;
-		shopInventory = {};
 		drag = null;
 		hover = null;
 		mouseLeftClicked = false;
@@ -356,7 +408,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 	}
 
 	function beginItemDrag(event, id) {
-		if (!inInventory || inShopInventory || inSellInventory || mobileKeyboardVisible || drag) return false;
+		if (!inInventory || inSellInventory || mobileKeyboardVisible || drag) return false;
 		const { x, y, target } = itemPointer(event);
 		if (!target?.stack) return false;
 		drag = { id, source: target, startX: x, startY: y, clientX: event.clientX, clientY: event.clientY, time: Date.now(), active: false };
@@ -378,7 +430,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		drag = null;
 		if (!inInventory) return true;
 		const item = source.stack.itemName;
-		const recipe = armourRecipes.find(entry => entry.name === item);
+		const recipe = equipmentRecipes.find(entry => entry.name === item);
 		if (source.equipped) {
 			if ((!active && source === target) || (target && !target.equipped && !target.stack)) {
 				const total = inventory[item]?.itemAmount ?? 0;
@@ -442,6 +494,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 	});
 	canvas.addEventListener("touchcancel", event => {
 		for (const touch of event.changedTouches) {
+			if (crafting?.swipe?.id === touch.identifier) crafting.swipe = null;
 			if (drag?.id === touch.identifier) drag = null;
 			activeTouches.delete(touch.identifier);
 			touchStartTimes.delete(touch.identifier);
@@ -491,9 +544,9 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 
 	function applyArmour(player, armour) {
 		player.armour = armour;
-		player.armourColours = {};
-		for (const recipe of armourRecipes) {
-			if (armour[recipe.slot] === recipe.name) player.armourColours[recipe.slot] = recipe.hex;
+		player.equipmentStyles = {};
+		for (const recipe of equipmentRecipes) {
+			if (armour[recipe.slot] === recipe.name) player.equipmentStyles[recipe.slot] = recipe;
 		}
 		if (player.id !== playerId) return;
 		for (const slot of gear) {
@@ -520,6 +573,15 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		if (typeof player.frameIndex !== 'number') player.frameIndex = 0;
 		if (typeof player.frameTimer !== 'number') player.frameTimer = 0;
 		if (player.inBoat === undefined) player.inBoat = false;
+	}
+
+	function animatePlayer(player, deltaTime) {
+		if (player.action === "attack") {
+			animateSwing(player, deltaTime);
+			return;
+		}
+		player.frameTimer = 0;
+		player.frameIndex = player.motion?.walking ? Math.floor(player.motion.stride * playerImages.walk[1]) : 0;
 	}
 
 	function animateSwing(player, deltaTime) {
@@ -612,6 +674,11 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		if ("init" === msg.type) { //Initial game setup
 			playerId = msg.id;
 			armourRecipes = msg.armourRecipes ?? [];
+			weaponRecipes = msg.weaponRecipes ?? [];
+			itemRecipes = msg.itemRecipes ?? [];
+			potionRecipes = msg.potionRecipes ?? [];
+			equipmentRecipes = [...armourRecipes, ...weaponRecipes];
+			tooltips = [...equipmentRecipes, ...itemRecipes, ...potionRecipes];
 			shopCurrency = msg.shopCurrency;
 			attackCooldown = msg.attackCooldown ?? attackCooldown;
 			if (msg.serverTime !== undefined) serverTimeOffset = msg.serverTime - Date.now();
@@ -876,30 +943,37 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		} else if (msg.type === "appearance") {
 			if (players[msg.id]) players[msg.id].appearance = msg.appearance;
 		} else if (msg.type === "customise") {
-			inInventory = inShopInventory = inSellInventory = inPauseMenu = false;
+			inInventory = inSellInventory = inPauseMenu = false;
 			crafting = drag = null;
 			releaseInputs();
 			customiser.show(players[playerId], msg);
-		} else if (msg.type === "crafting") {
+		} else if (msg.type === "crafting" || msg.type === "smelting") {
 			inInventory = false;
-			inShopInventory = false;
 			inSellInventory = false;
 			drag = null;
-			crafting = { x: msg.x, y: msg.y, tab: "Armour", buttons: [], recipes: armourRecipes };
+			const smelting = msg.type === "smelting";
+			const recipes = smelting
+				? { Ingots: Object.values(msg.recipes).flat() }
+				: { Weapons: weaponRecipes, Armour: armourRecipes, Items: itemRecipes };
+			crafting = {
+				x: msg.x, y: msg.y, smelting, recipes, buttons: [],
+				tab: smelting ? "Ingots" : "Armour", scroll: 0
+			};
+		} else if (msg.type === "effect") {
+			const player = players[playerId];
+			player.effects ??= {};
+			player.effects[msg.effect] = Date.now() + msg.duration;
 		} else if (msg.type === "craftResult" && crafting) {
 			crafting.pending = false;
-			crafting.message = msg.error || msg.item + " added to inventory";
-		} else if ("shop" === msg.type) {
-			crafting = null;
-			inInventory = false; // Close player inventory when shop opens
-			inShopInventory = true;
-			shopInventory = msg.inventory;
-			shopName = msg.name;
-			// Store current player position when shop opens
-			if (players[playerId]) {
-				shopPosition = { mapX: players[playerId].mapX, mapY: players[playerId].mapY };
-			}
-
+			crafting.message = msg.error || msg.amount + " x " + msg.item + " added to inventory";
+		} else if (msg.type === "shop") {
+			inInventory = inSellInventory = false;
+			drag = null;
+			crafting = {
+				x: msg.x, y: msg.y, tab: "Buy", buttons: [],
+				shop: msg, currency: shopCurrency, scroll: 0,
+				recipes: { Buy: [], "Craft Potions": potionRecipes }
+			};
 		} else if ("sell" === msg.type) {
 			crafting = null;
 			inInventory = false; // Close player inventory when sell inventory opens
@@ -964,8 +1038,6 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 	}
 
 	function closeShop() {
-		shopInventory = {};
-		inShopInventory = false;
 		inSellInventory = false;
 		shopPosition = null;
 	}
@@ -997,7 +1069,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		}
 
 
-		if (inShopInventory || inSellInventory) {
+		if (inSellInventory) {
 			closeShop();
 			if (controls[e.key]?.key === "interact") {
 				e.stopImmediatePropagation();
@@ -1187,20 +1259,8 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 			}
 		}
 
-		//Update positions for all players
 		for (const id in players) {
-			const player = players[id];
-
-			if (id === String(playerId)) {
-				player.renderPixelX = player.pixelX;
-				player.renderPixelY = player.pixelY;
-			} else {
-				// Use server-authoritative position for other players
-				player.pixelX = tileTransition(player.pixelX, player.targetX, time);
-				player.pixelY = tileTransition(player.pixelY, player.targetY, time);
-				player.renderPixelX = player.pixelX;
-				player.renderPixelY = player.pixelY;
-			}
+			updatePlayerMotion(players[id], currentTime, deltaTime);
 		}
 
 		//Update enemy positions and animations
@@ -1253,7 +1313,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		ctx.save();
 		applyCameraZoom(currentPlayer, CAMERA_ZOOM);
 
-		drawMap(currentPlayer, currentTime);
+		drawMap(currentPlayer, currentTime, players);
 
 		//Draw other players
 		for (const id of nearbyCache.players) {
@@ -1264,23 +1324,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 			ensurePlayerDefaults(player);
 
 			if (!playerImages[player.action]) continue;
-			const frameAmount = playerImages[player.action][1];
-			if (player.action === "idle" || (player.inBoat && player.action === "walk")) {
-				player.frameIndex = 0;
-				player.frameTimer = 0;
-			} else if (player.action === "attack") {
-				animateSwing(player, deltaTime);
-			} else {
-				player.frameTimer += deltaTime * 1000;
-				let loopTime = 600; // Faster animation (was 1200)
-				const frameDelay = loopTime / frameAmount;
-
-				if (player.frameTimer >= frameDelay) {
-					player.frameTimer = 0;
-					player.frameIndex = (player.frameIndex + 1) % frameAmount;
-				}
-			}
-
+			animatePlayer(player, deltaTime);
 			const sprite = playerImages[player.action];
 			drawPlayer(player, false, currentPlayer, sprite);
 		}
@@ -1346,23 +1390,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 				ctx.restore();
 				return;
 			}
-			const frameAmount = playerImages[player.action][1];
-			if (player.action === "idle" || (player.inBoat && player.action === "walk")) {
-				player.frameIndex = 0;
-				player.frameTimer = 0;
-			} else if (player.action === "attack") {
-				animateSwing(player, deltaTime);
-			} else {
-				// For other animated actions (walk, etc.), cycle through frames
-				player.frameTimer += deltaTime * 1000;
-				const frameDelay = 100;
-
-				if (player.frameTimer >= frameDelay) {
-					player.frameTimer = 0;
-					player.frameIndex = (player.frameIndex + 1) % frameAmount;
-				}
-			}
-
+			animatePlayer(player, deltaTime);
 			const sprite = playerImages[player.action];
 			drawPlayer(currentPlayer, true, currentPlayer, sprite);
 		}
@@ -1374,20 +1402,13 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		ctx.restore();
 
 		// Check if player has moved too far from shop/sell inventory
-		if ((inShopInventory || inSellInventory) && shopPosition && players[playerId]) {
+		if (inSellInventory && shopPosition && players[playerId]) {
 			const currentPos = [players[playerId].mapX, players[playerId].mapY];
 			const shopPos = [shopPosition.mapX, shopPosition.mapY];
 
 			if (!isNearby(currentPos, shopPos)) {
 				// Player moved too far, close shop/sell inventory
-				if (inShopInventory) {
-					shopInventory = {};
-					inShopInventory = false;
-				}
-				if (inSellInventory) {
-					inSellInventory = false;
-				}
-				shopPosition = null;
+				closeShop();
 			}
 		}
 
@@ -1402,14 +1423,12 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 			drawInventory(inventory, "Inventory", slots, drag, gear);
 		} else if (inSellInventory) {
 			drawInventory(inventory, "Sell Items", slots, drag, gear, shopCurrency);
-		} else if (inShopInventory) {
-			drawShopInventory(shopInventory, shopName, shopCurrency, inventory[shopCurrency]?.itemAmount ?? 0);
 		}
 
 		drawHUD(currentPlayer);
 
 		customiser.checkDistance();
-		const menuOpen = customiser.open || crafting || inInventory || inShopInventory || inSellInventory || inPauseMenu;
+		const menuOpen = customiser.open || crafting || inInventory || inSellInventory || inPauseMenu;
 		if (currentPlayer.interactionPrompt && !menuOpen && !isTyping && !mobileKeyboardVisible) {
 			drawInteractionPrompt(currentPlayer.interactionPrompt, isMobile);
 		}
@@ -1502,7 +1521,11 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 					// Button just pressed
 					keysHeld[btn.key] = true;
 
-					if (btn.key !== "inventory" && (inShopInventory || inSellInventory)) {
+					if (btn.key === "interact" && crafting) {
+						crafting = null;
+						continue;
+					}
+					if (btn.key !== "inventory" && inSellInventory) {
 						closeShop();
 						if (btn.key === "interact") continue;
 					}
@@ -1637,25 +1660,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 			}
 
 			//Handle shop/sell inventory clicks - Desktop only
-			if (!isMobile && mouseLeftClicked && inShopInventory) {
-				for (const item in shopInventory) {
-					const currentItem = shopInventory[item];
-					if (mouseLeftX >= currentItem.xPosition && mouseLeftX <= currentItem.xPosition + 80 &&
-						mouseLeftY >= currentItem.yPosition && mouseLeftY <= currentItem.yPosition + 80) {
-						selectedItem = currentItem;
-
-						socket.send(JSON.stringify({
-							type: "keydown",
-							dir: "buyItem",
-							pressed: true,
-							playerID: userId,
-							item: selectedItem.itemName
-						}));
-						break;
-					}
-				}
-				mouseLeftClicked = false;
-			} else if (!isMobile && mouseLeftClicked && inSellInventory) {
+			if (!isMobile && mouseLeftClicked && inSellInventory) {
 				for (const item in inventory) {
 					const currentItem = inventory[item];
 					if (item === shopCurrency || !currentItem.itemAmount) continue;
@@ -1677,7 +1682,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 
 			//Handle left-click to attack (desktop only) - only when NOT interacting with any GUI
 			if (!isMobile && mouseLeftClicked && !isTyping &&
-				!crafting && !inInventory && !inShopInventory && !inSellInventory &&
+				!crafting && !inInventory && !inSellInventory &&
 				playerId && players[playerId]) {
 
 				// Don't attack if the click landed on a visible GUI overlay (chat box / minimap)
@@ -1713,7 +1718,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		}
 
 		//Draw delete X on all inventory items (desktop only - mobile uses hold to drop)
-		if (!isMobile && inInventory && !inShopInventory && !inSellInventory) {
+		if (!isMobile && inInventory && !inSellInventory) {
 			const deleteButtonSize = 28;
 
 			for (const slot of slots) {
@@ -1730,8 +1735,8 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 
 		if (inInventory && hover && !drag) {
 			const name = hover.target?.stack?.itemName;
-			const armour = armourRecipes.find(recipe => recipe.name === name);
-			if (armour) drawArmourTooltip(armour, hover);
+			const entry = tooltips.find(recipe => recipe.name === name);
+			if (entry) drawItemTooltip(entry, hover);
 		}
 		if (inInventory && drag?.active) drawDraggedItem(drag.source.stack, drag);
 		requestAnimationFrame(draw);

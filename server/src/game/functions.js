@@ -1,8 +1,8 @@
 import { shops, shopCurrency } from "../config/shop.js";
 import { config } from "../config/config.js";
 import { objectsByTile, players, getNextDropID, getNextEnemyID } from "./state.js";
-import { armourRecipes } from "../config/armour.js";
-import { getItemValue } from "../config/items.js";
+import { equipmentRecipes } from "../config/armour.js";
+import { getItemValue, itemRecipes, potionRecipes, smeltingRecipes } from "../config/items.js";
 
 const size = config.TILE_SIZE;
 const halfWidth = config.PLAYER_HITBOX_WIDTH / 2;
@@ -60,10 +60,11 @@ export function getInteraction(player, map, occupied) {
         for (let y = player.mapY - 1; y <= player.mapY + 1; y++) {
             for (let x = player.mapX - 1; x <= player.mapX + 1; x++) {
                 const tile = map[y]?.[x];
+                if (tile === 1005) return { smelting: true, x, y, prompt: "open smelting" };
                 if (tile === 1004) return { customise: true, x, y, prompt: "customise your character" };
                 if (tile === 1003) return { crafting: true, x, y, prompt: "open crafting" };
                 const shop = shopTiles[tile];
-                if (shop) return { shop, prompt: shop.prompt ?? "open " + shop.name };
+                if (shop) return { shop, x, y, prompt: shop.prompt ?? "open " + shop.name };
             }
         }
     }
@@ -331,7 +332,7 @@ export function deleteItem(name, playerID, supabase, amount = 1) {
 }
 
 export function changeArmour(player, name, equip) {
-	const recipe = armourRecipes.find(entry => entry.name === name);
+	const recipe = equipmentRecipes.find(entry => entry.name === name);
 	if (!recipe || busyInventories.has(player)) return false;
 
 	const current = player.armour[recipe.slot];
@@ -350,8 +351,9 @@ export function changeArmour(player, name, equip) {
 
 	if (current) player.inventory[current].itemAmount++;
 	player.armour[recipe.slot] = equip ? name : null;
-	const worn = armourRecipes.filter(entry => player.armour[entry.slot] === entry.name);
-	player.maxHealth = player.baseMaxHealth + worn.reduce((sum, entry) => sum + entry.maxHealth, 0);
+	const worn = equipmentRecipes.filter(entry => player.armour[entry.slot] === entry.name);
+	player.maxHealth = player.baseMaxHealth + worn.reduce((sum, entry) => sum + (entry.maxHealth ?? 0), 0);
+	if (recipe.slot === "weapon") player.weaponDamage = equip ? recipe.damage : 0;
 	player.health = Math.min(player.health, player.maxHealth);
 	player.healthChanged = true;
 	player.armourChanged = true;
@@ -360,11 +362,36 @@ export function changeArmour(player, name, equip) {
 
 export const busyInventories = new WeakSet();
 
-export async function craftArmour(player, name, supabase) {
-	const armour = armourRecipes.find(entry => entry.name === name);
-	if (!armour || busyInventories.has(player)) return "Cannot craft right now";
+export async function craftItem(player, name, supabase, station, max) {
+	let recipes;
+	if (station?.shop === shops.POTION_SHOP) recipes = potionRecipes;
+	else if (station?.crafting) recipes = [...equipmentRecipes, ...itemRecipes];
+	else if (station?.smelting) recipes = Object.values(smeltingRecipes).flat();
+	else return { error: "Move closer to the station" };
+	const item = recipes.find(entry => entry.name === name);
+	if (!item || busyInventories.has(player)) return { error: "Cannot craft right now" };
 
-	return exchangeItems(player, supabase, armour.recipe, name);
+	let amount = max ? Infinity : 1;
+	const costs = {};
+	for (const [material, cost] of Object.entries(item.recipe)) {
+		const owned = player.inventory[material]?.itemAmount ?? 0;
+		if (owned < cost) return { error: "Not enough " + material };
+		amount = Math.min(amount, Math.floor(owned / cost));
+	}
+	//Spending ingredients can free slots for the finished items
+	const remaining = { ...player.inventory };
+	while (amount > 0) {
+		for (const [material, cost] of Object.entries(item.recipe)) {
+			costs[material] = cost * amount;
+			remaining[material] = { itemAmount: player.inventory[material].itemAmount - costs[material] };
+		}
+		const space = inventorySpace(remaining, name);
+		if (space >= amount) break;
+		amount = space;
+	}
+	if (!amount) return { error: "Inventory full" };
+	const error = await exchangeItems(player, supabase, costs, name, amount);
+	return { error, amount: error ? 0 : amount };
 }
 
 export async function exchangeItems(player, supabase, costs, name, amount = 1) {

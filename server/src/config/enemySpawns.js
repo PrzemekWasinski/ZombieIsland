@@ -1,9 +1,10 @@
 //Biome difficulty increases from Forest to Desert to Plains to Snow
 
-function enemyDrops(goldChance, goldRolls, heartChance, heartRolls) {
+function enemyDrops(goldChance, goldRolls, heartChance, heartRolls, loot) {
     return [
         { name: "Gold", chance: goldChance, roll: goldRolls, amount: 10 },
-        { name: "Heart", chance: heartChance, roll: heartRolls, health: 10 }
+        { name: "Heart", chance: heartChance, roll: heartRolls, health: 10 },
+        ...Object.entries(loot).map(([name, chance]) => ({ name, chance }))
     ];
 }
 
@@ -21,7 +22,7 @@ export const enemySpawns = {
             attackInterval: 900,
             knockbackDistance: 96,
             name: "Ghost",
-            possibleDrops: enemyDrops(60, 3, 40, 2)
+            possibleDrops: enemyDrops(60, 3, 40, 2, { "Spirit Essence": 31, "Frostberry": 12 })
         }
     },
 
@@ -37,7 +38,7 @@ export const enemySpawns = {
             attackInterval: 800,
             knockbackDistance: 96,
             name: "Shadow Ghost",
-            possibleDrops: enemyDrops(60, 3, 40, 2)
+            possibleDrops: enemyDrops(60, 3, 40, 2, { "Spirit Essence": 34, "Glacier Cap": 12 })
         }
     },
 
@@ -53,7 +54,7 @@ export const enemySpawns = {
             attackInterval: 780,
             knockbackDistance: 96,
             name: "Night Ghost",
-            possibleDrops: enemyDrops(60, 3, 40, 2)
+            possibleDrops: enemyDrops(60, 3, 40, 2, { "Spirit Essence": 38, "Frost Bloom": 13 })
         }
     },
 
@@ -70,7 +71,7 @@ export const enemySpawns = {
             attackInterval: 900,
             knockbackDistance: 96,
             name: "Goblin",
-            possibleDrops: enemyDrops(38, 2, 46, 2)
+            possibleDrops: enemyDrops(38, 2, 46, 2, { "Apple": 52, "Healing Herb": 37 })
         }
     },
 
@@ -86,7 +87,7 @@ export const enemySpawns = {
             attackInterval: 1040,
             knockbackDistance: 96,
             name: "Sand Goblin",
-            possibleDrops: enemyDrops(45, 2, 44, 2)
+            possibleDrops: enemyDrops(45, 2, 44, 2, { "Dates": 44, "Silver Ore": 12 })
         }
     },
 
@@ -102,7 +103,7 @@ export const enemySpawns = {
             attackInterval: 820,
             knockbackDistance: 96,
             name: "Snow Goblin",
-            possibleDrops: enemyDrops(60, 3, 40, 2)
+            possibleDrops: enemyDrops(60, 3, 40, 2, { "Frostberry": 33, "Titanium Ore": 15 })
         }
     },
 
@@ -119,7 +120,7 @@ export const enemySpawns = {
             attackInterval: 1600,
             knockbackDistance: 96,
             name: "Night Golem",
-            possibleDrops: enemyDrops(52, 3, 42, 2)
+            possibleDrops: enemyDrops(52, 3, 42, 2, { "Cobalt Ore": 51, "Platinum Ore": 15 })
         }
     },
 
@@ -135,7 +136,7 @@ export const enemySpawns = {
             attackInterval: 1800,
             knockbackDistance: 96,
             name: "Sand Golem",
-            possibleDrops: enemyDrops(45, 2, 44, 2)
+            possibleDrops: enemyDrops(45, 2, 44, 2, { "Iron Ore": 60, "Silver Ore": 22 })
         }
     },
 
@@ -151,7 +152,7 @@ export const enemySpawns = {
             attackInterval: 1500,
             knockbackDistance: 96,
             name: "Snow Golem",
-            possibleDrops: enemyDrops(60, 3, 40, 2)
+            possibleDrops: enemyDrops(60, 3, 40, 2, { "Titanium Ore": 41, "Mithril Ore": 10 })
         }
     },
 
@@ -168,7 +169,7 @@ export const enemySpawns = {
             attackInterval: 1260,
             knockbackDistance: 96,
             name: "Orc",
-            possibleDrops: enemyDrops(38, 2, 46, 2)
+            possibleDrops: enemyDrops(38, 2, 46, 2, { "Wood": 64, "Red Mushroom": 43 })
         }
     },
 
@@ -184,7 +185,7 @@ export const enemySpawns = {
             attackInterval: 1040,
             knockbackDistance: 96,
             name: "Blue Orc",
-            possibleDrops: enemyDrops(60, 3, 40, 2)
+            possibleDrops: enemyDrops(60, 3, 40, 2, { "Glacier Cap": 32, "Titanium Ore": 18 })
         }
     },
 
@@ -200,7 +201,7 @@ export const enemySpawns = {
             attackInterval: 1140,
             knockbackDistance: 96,
             name: "Orc Warrior",
-            possibleDrops: enemyDrops(60, 3, 40, 2)
+            possibleDrops: enemyDrops(60, 3, 40, 2, { "Titanium Ore": 29, "Mithril Ore": 7 })
         }
     },
 
@@ -217,7 +218,7 @@ export const enemySpawns = {
             attackInterval: 1140,
             knockbackDistance: 96,
             name: "Skeleton",
-            possibleDrops: enemyDrops(38, 2, 46, 2)
+            possibleDrops: enemyDrops(38, 2, 46, 2, { "Bone": 90, "Copper Ore": 22 })
         }
     },
 
@@ -233,7 +234,7 @@ export const enemySpawns = {
             attackInterval: 1040,
             knockbackDistance: 96,
             name: "Skeleton Warrior",
-            possibleDrops: enemyDrops(52, 3, 42, 2)
+            possibleDrops: enemyDrops(52, 3, 42, 2, { "Bone": 70, "Cobalt Ore": 28 })
         }
     },
 
@@ -249,7 +250,7 @@ export const enemySpawns = {
             attackInterval: 1160,
             knockbackDistance: 96,
             name: "Golden Skeleton",
-            possibleDrops: enemyDrops(45, 2, 44, 2)
+            possibleDrops: enemyDrops(45, 2, 44, 2, { "Bone": 73, "Silver Ore": 25 })
         }
     },
 
@@ -266,7 +267,7 @@ export const enemySpawns = {
             attackInterval: 980,
             knockbackDistance: 96,
             name: "Crystal Slime",
-            possibleDrops: enemyDrops(52, 3, 42, 2)
+            possibleDrops: enemyDrops(52, 3, 42, 2, { "Slime Gel": 55, "Platinum Ore": 11 })
         }
     },
 
@@ -282,7 +283,7 @@ export const enemySpawns = {
             attackInterval: 940,
             knockbackDistance: 96,
             name: "Green Slime",
-            possibleDrops: enemyDrops(52, 3, 42, 2)
+            possibleDrops: enemyDrops(52, 3, 42, 2, { "Slime Gel": 65, "Meadow Nectar": 18 })
         }
     },
 
@@ -298,7 +299,7 @@ export const enemySpawns = {
             attackInterval: 840,
             knockbackDistance: 96,
             name: "Ghost Slime",
-            possibleDrops: enemyDrops(52, 3, 42, 2)
+            possibleDrops: enemyDrops(52, 3, 42, 2, { "Slime Gel": 58, "Chanterelle": 27 })
         }
     },
 
@@ -314,7 +315,7 @@ export const enemySpawns = {
             attackInterval: 880,
             knockbackDistance: 96,
             name: "Electric Slime",
-            possibleDrops: enemyDrops(45, 2, 44, 2)
+            possibleDrops: enemyDrops(45, 2, 44, 2, { "Ember Gel": 62, "Silver Ore": 13 })
         }
     },
 
@@ -330,7 +331,7 @@ export const enemySpawns = {
             attackInterval: 1280,
             knockbackDistance: 96,
             name: "Fire Slime",
-            possibleDrops: enemyDrops(45, 2, 44, 2)
+            possibleDrops: enemyDrops(45, 2, 44, 2, { "Ember Gel": 71, "Sun Petal": 22 })
         }
     },
 
@@ -346,7 +347,7 @@ export const enemySpawns = {
             attackInterval: 1060,
             knockbackDistance: 96,
             name: "Hell Slime",
-            possibleDrops: enemyDrops(45, 2, 44, 2)
+            possibleDrops: enemyDrops(45, 2, 44, 2, { "Ember Gel": 68, "Coal": 38 })
         }
     },
 
@@ -362,7 +363,7 @@ export const enemySpawns = {
             attackInterval: 1400,
             knockbackDistance: 96,
             name: "Lava Slime",
-            possibleDrops: enemyDrops(45, 2, 44, 2)
+            possibleDrops: enemyDrops(45, 2, 44, 2, { "Ember Gel": 66, "Iron Ore": 29 })
         }
     },
 
@@ -378,7 +379,7 @@ export const enemySpawns = {
             attackInterval: 940,
             knockbackDistance: 96,
             name: "Ice Slime",
-            possibleDrops: enemyDrops(60, 3, 40, 2)
+            possibleDrops: enemyDrops(60, 3, 40, 2, { "Spirit Essence": 26, "Frost Bloom": 19 })
         }
     },
 
@@ -395,7 +396,7 @@ export const enemySpawns = {
             attackInterval: 1500,
             knockbackDistance: 96,
             name: "Zombie",
-            possibleDrops: enemyDrops(38, 2, 46, 2)
+            possibleDrops: enemyDrops(38, 2, 46, 2, { "Bone": 48, "Apple": 24 })
         }
     },
 
@@ -411,7 +412,7 @@ export const enemySpawns = {
             attackInterval: 1200,
             knockbackDistance: 96,
             name: "Night Zombie",
-            possibleDrops: enemyDrops(38, 2, 46, 2)
+            possibleDrops: enemyDrops(38, 2, 46, 2, { "Bone": 54, "Red Mushroom": 26 })
         }
     },
 
@@ -427,7 +428,7 @@ export const enemySpawns = {
             attackInterval: 1400,
             knockbackDistance: 96,
             name: "Viking Zombie",
-            possibleDrops: enemyDrops(38, 2, 46, 2)
+            possibleDrops: enemyDrops(38, 2, 46, 2, { "Bone": 57, "Tin Ore": 27 })
         }
     },
 }

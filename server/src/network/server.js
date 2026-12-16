@@ -1,12 +1,12 @@
 import { WebSocketServer } from "ws";
 import http from "http";
 import { createClient } from "@supabase/supabase-js";
-import { inCombatRange, startKnockback, getInteraction, placeBoat, changeBoatState, broadcast, updateStats, getMap, deleteItem, broadcastToNearby, getAttackObject, getNearbyObjects, sendNearbyDrops, saveProgress, spawnDrop, saveItem, exchangeItems, changeArmour, craftArmour, busyInventories, stackAmount } from "../game/functions.js";
+import { inCombatRange, startKnockback, getInteraction, placeBoat, changeBoatState, broadcast, updateStats, getMap, deleteItem, broadcastToNearby, getAttackObject, getNearbyObjects, sendNearbyDrops, saveProgress, spawnDrop, saveItem, exchangeItems, changeArmour, craftItem, busyInventories, stackAmount } from "../game/functions.js";
 import { players, enemies, getNextId, objectsByTile, destroyedObjects, drops, getNextDropID } from "../game/state.js";
 import { startGame } from "../game/game.js";
 import { shops, shopCurrency } from "../config/shop.js";
-import { armourRecipes } from "../config/armour.js";
-import { items, isConsumable, getHealthRestore, getItemValue } from "../config/items.js";
+import { armourRecipes, weaponRecipes, equipmentRecipes } from "../config/armour.js";
+import { items, itemRecipes, potionRecipes, smeltingRecipes, isConsumable, getHealthRestore, getItemValue } from "../config/items.js";
 
 function readAppearance(value) {
 	if (!value || !Number.isInteger(value.style) || value.style < 0 || value.style > 4) return null;
@@ -156,6 +156,8 @@ export async function startWebSocket(config, url, apiKey) {
 						maxHealth: characterData.maxHealth,
 						baseMaxHealth: characterData.maxHealth,
 						armour: {},
+						weaponDamage: 0,
+						effects: {},
 						appearance: readAppearance(userData.user.user_metadata?.appearance),
 						damage: characterData.damage,
 						map: getMap(characterData.mapY, characterData.mapX, MAP, VISIBLE_TILES_X, VISIBLE_TILES_Y),
@@ -181,7 +183,7 @@ export async function startWebSocket(config, url, apiKey) {
 					};
 
 					const joining = players[id];
-					for (const recipe of armourRecipes) {
+					for (const recipe of equipmentRecipes) {
 						if (data.armour?.[recipe.slot] === recipe.name) changeArmour(joining, recipe.name, true);
 					}
 					joining.health = Math.min(characterData.health, joining.maxHealth);
@@ -193,6 +195,9 @@ export async function startWebSocket(config, url, apiKey) {
 					ws.send(JSON.stringify({
 						type: "init",
 						armourRecipes,
+						weaponRecipes,
+						itemRecipes,
+						potionRecipes,
 						shopCurrency,
 						serverTime: Date.now() - worldStartedAt,
 						attackCooldown: config.PLAYER_ATTACK_COOLDOWN_MS,
@@ -279,7 +284,9 @@ export async function startWebSocket(config, url, apiKey) {
 							const enemy = enemies[enemyID];
 							if (inCombatRange(player, enemy, config.PLAYER_ATTACK_RANGE)) {
 								const oldHealth = enemy.health;
-								enemy.health = Math.max(0, enemy.health - player.damage);
+								const bonus = player.effects.strength > currentTime ? 3 : 0;
+								const damage = player.damage + player.weaponDamage + bonus;
+								enemy.health = Math.max(0, enemy.health - damage);
 								
 								//Only broadcast if health actually changed
 								if (enemy.health !== oldHealth) {
@@ -300,7 +307,7 @@ export async function startWebSocket(config, url, apiKey) {
 										direction: enemy.direction,
 										knockedBack: Boolean(enemy.knockback),
 										hit: true,
-										damageDealt: player.damage,
+										damageDealt: damage,
 										action: "hurt"
 									}, wss, players);
 								}
@@ -387,6 +394,8 @@ export async function startWebSocket(config, url, apiKey) {
 						const shop = interaction.shop;
 						if (interaction.customise) {
 							ws.send(JSON.stringify({ type: "customise", x: interaction.x, y: interaction.y }));
+						} else if (interaction.smelting) {
+							ws.send(JSON.stringify({ type: "smelting", x: interaction.x, y: interaction.y, recipes: smeltingRecipes }));
 						} else if (interaction.crafting) {
 							ws.send(JSON.stringify({ type: "crafting", x: interaction.x, y: interaction.y }));
 						} else if (!shop) {
@@ -394,6 +403,8 @@ export async function startWebSocket(config, url, apiKey) {
 						} else if (shop.inventory) {
 							ws.send(JSON.stringify({
 								type: "shop",
+								x: interaction.x,
+								y: interaction.y,
 								name: shop.name,
 								inventory: shop.inventory
 							}));
@@ -410,13 +421,13 @@ export async function startWebSocket(config, url, apiKey) {
 							sendInventoryUpdate(player, undefined, player.armour);
 						}
 					} else if (data.dir === "craft" && data.pressed) {
-						const nearby = getInteraction(player, MAP, objectsByTile)?.crafting;
-						const error = nearby && !player.knockback
-							? await craftArmour(player, data.item, supabase)
-							: "Move closer to the crafting station";
+						const station = getInteraction(player, MAP, objectsByTile);
+						const result = station && !player.knockback
+							? await craftItem(player, data.item, supabase, station, data.max === true)
+							: { error: "Move closer to the station" };
 						sendInventoryUpdate(player);
 						if (ws.readyState === 1) {
-							ws.send(JSON.stringify({ type: "craftResult", error, item: data.item }));
+							ws.send(JSON.stringify({ type: "craftResult", ...result, item: data.item }));
 						}
 					} else if (data.dir === "message" && data.pressed) {
 						const targetPlayer = players[playerId];
@@ -532,11 +543,18 @@ export async function startWebSocket(config, url, apiKey) {
 					} else if (data.dir === "consumeItem" && data.pressed) {
 						const item = player.inventory[data.item];
 						if (!item || item.itemAmount < 1 || !isConsumable(item.itemName)) return;
-						if (player.health <= 0 || player.health >= player.maxHealth) return;
+						const effect = items[item.itemName].effect;
+						if (player.health <= 0 || (!effect && player.health >= player.maxHealth)) return;
+						if (effect && player.effects[effect] > Date.now()) return;
 
 						const heal = getHealthRestore(item.itemName);
 						item.itemAmount--;
-						player.health = Math.min(player.maxHealth, player.health + heal);
+						if (effect) {
+							player.effects[effect] = Date.now() + 60000;
+							ws.send(JSON.stringify({ type: "effect", effect, duration: 60000 }));
+						} else {
+							player.health = Math.min(player.maxHealth, player.health + heal);
+						}
 						player.healthChanged = true;
 						sendInventoryUpdate(player);
 

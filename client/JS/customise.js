@@ -112,7 +112,7 @@ export function createCustomiser(save) {
     });
 
     function render() {
-        drawAppearancePreview(preview, draft, row, player.armourColours);
+        drawAppearancePreview(preview, draft, row, player.equipmentStyles);
         styles.forEach((button, index) => {
             button.setAttribute("aria-pressed", String(index === draft.style));
             drawAppearancePreview(button.querySelector("canvas"), draft, 0, null, index);

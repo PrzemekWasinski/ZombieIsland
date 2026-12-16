@@ -312,14 +312,48 @@ export const boatSprite = {
 
 export const slotImages = {};
 export const equipmentSlots = [
-    { label: "Weapon", placeholder: "sword" },
+    { label: "Weapon", layer: "weapon", placeholder: "sword" },
     { label: "Tool", placeholder: "tool" },
     { label: "Chestplate", layer: "top", placeholder: "chestplate" },
     { label: "Leggings", layer: "trousers", placeholder: "leggings" },
     { label: "Boots", layer: "boots", placeholder: "boots" }
 ];
 
+function ingotIcon(light, face, side) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" shape-rendering="crispEdges">
+        <path fill="#201925" d="M2 16L8 8H26L31 15V21L24 26H2Z"/>
+        <path fill="${light}" d="M5 16L9 10H25L21 16Z"/>
+        <path fill="${face}" d="M4 17H21L23 24H4Z"/>
+        <path fill="${side}" d="M22 16L26 11L29 16V20L24 23Z"/>
+        <path fill="#fff" opacity=".75" d="M10 11H17L15 13H8ZM5 17H10V18H5Z"/>
+        <path fill="#160f23" opacity=".25" d="M4 22H22V24H4Z"/>
+    </svg>`;
+    return "data:image/svg+xml," + encodeURIComponent(svg);
+}
+
 export const itemImages = {
+    "Copper Ingot": ingotIcon("#ffca89", "#d97849", "#884335"),
+    "Tin Ingot": ingotIcon("#e4e5d5", "#a2aaa4", "#576368"),
+    "Iron Ingot": ingotIcon("#b6a8a2", "#76686a", "#433941"),
+    "Silver Ingot": ingotIcon("#ffffff", "#cadff3", "#728da9"),
+    "Cobalt Ingot": ingotIcon("#82bdff", "#4262ce", "#243979"),
+    "Platinum Ingot": ingotIcon("#fff6ff", "#d8bfea", "#896eab"),
+    "Titanium Ingot": ingotIcon("#b7c9ff", "#7585ae", "#453b76"),
+    "Mithril Ingot": ingotIcon("#befff0", "#39d7bd", "#148486"),
+
+	"Bone Sword": "../assets/items/weapons/bone-sword.png",
+	"Bone": "../assets/items/ingredients/bone.png",
+	"Binding": "../assets/items/ingredients/binding.png",
+	"Sword Grip": "../assets/items/ingredients/sword-grip.png",
+	"Armour Padding": "../assets/items/ingredients/armour-padding.png",
+	"Spirit Crystal": "../assets/items/ingredients/spirit-crystal.png",
+	"Mushroom Stew": "../assets/items/food/mushroom-stew.png",
+	"Desert Rations": "../assets/items/food/desert-rations.png",
+	"Frostberry Pie": "../assets/items/food/frostberry-pie.png",
+	"Strength Potion": "../assets/items/potions/strength-potion.png",
+	"Swiftness Potion": "../assets/items/potions/swiftness-potion.png",
+	"Guard Potion": "../assets/items/potions/guard-potion.png",
+
 	"Gold": "../assets/items/items/gold-coin.png",
 	"Heart": "../assets/items/items/heart.png",
 	"Wood Chestplate": "../assets/items/armour-icons/wood-chestplate.png",
@@ -327,6 +361,33 @@ export const itemImages = {
 	"Wood Boots": "../assets/items/armour-icons/wood-boots.png",
 	"Apple": "../assets/items/items/apple.png",
 	"Wood": "../assets/items/items/wood.png",
+
+	"Red Mushroom": "../assets/items/food/red-mushroom.png",
+	"Sand Mushroom": "../assets/items/food/sand-mushroom.png",
+	"Dates": "../assets/items/food/dates.png",
+	"Cactus Fruit": "../assets/items/food/cactus-fruit.png",
+	"Chanterelle": "../assets/items/food/chanterelle.png",
+	"Birch Sap": "../assets/items/food/birch-sap.png",
+	"Maple Sap": "../assets/items/food/maple-sap.png",
+	"Glacier Cap": "../assets/items/food/glacier-cap.png",
+	"Frostberry": "../assets/items/food/frostberry.png",
+	"Healing Herb": "../assets/items/ingredients/healing-herb.png",
+	"Bone Dust": "../assets/items/ingredients/bone-dust.png",
+	"Sun Petal": "../assets/items/ingredients/sun-petal.png",
+	"Ember Gel": "../assets/items/ingredients/ember-gel.png",
+	"Meadow Nectar": "../assets/items/ingredients/meadow-nectar.png",
+	"Slime Gel": "../assets/items/ingredients/slime-gel.png",
+	"Frost Bloom": "../assets/items/ingredients/frost-bloom.png",
+	"Spirit Essence": "../assets/items/ingredients/spirit-essence.png",
+	"Coal": "../assets/items/minerals/coal.png",
+	"Copper Ore": "../assets/items/minerals/copper-ore.png",
+	"Tin Ore": "../assets/items/minerals/tin-ore.png",
+	"Iron Ore": "../assets/items/minerals/iron-ore.png",
+	"Silver Ore": "../assets/items/minerals/silver-ore.png",
+	"Cobalt Ore": "../assets/items/minerals/cobalt-ore.png",
+	"Platinum Ore": "../assets/items/minerals/platinum-ore.png",
+	"Titanium Ore": "../assets/items/minerals/titanium-ore.png",
+	"Mithril Ore": "../assets/items/minerals/mithril-ore.png",
 
 	//Potion shop
 	"Small Health Potion": "../assets/items/potions/small-healing-potion.png",
@@ -336,6 +397,29 @@ export const itemImages = {
 
 export const tileImages = {};
 
+function itemPlaceholder(name) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 64;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffe4a4";
+    ctx.textAlign = "center";
+    ctx.font = "bold 16px monospace";
+    const words = name.split(" ");
+    words.forEach((word, i) => {
+        const y = 36 + (i - (words.length - 1) / 2) * 16;
+        ctx.fillText(word, 32, y, 62);
+    });
+    return canvas.toDataURL();
+}
+
+for (const metal of ["Copper", "Tin", "Iron", "Silver", "Cobalt", "Platinum", "Titanium", "Mithril"]) {
+    const prefix = metal.toLowerCase();
+    for (const piece of ["Chestplate", "Leggings", "Boots"]) {
+        itemImages[metal + " " + piece] = "../assets/items/armour-icons/" + prefix + "-" + piece.toLowerCase() + ".png";
+    }
+    itemImages[metal + " Sword"] = "../assets/items/weapons/" + prefix + "-sword.png";
+}
+
 export function loadImages(callback) {
 	if (DEFAULT_EQUIPMENT.weapon) {
 		getWeaponImage(DEFAULT_EQUIPMENT.weapon, "attack");
@@ -343,11 +427,17 @@ export function loadImages(callback) {
 	}
 	const pending = [];
 
-	function load(path) {
+	function load(path, itemName) {
 		const image = new Image();
 		pending.push(new Promise(resolve => {
 			image.onload = resolve;
 			image.onerror = () => {
+				if (itemName) {
+					image.dataset.placeholder = "true";
+					image.onerror = resolve;
+					image.src = itemPlaceholder(itemName);
+					return;
+				}
 				console.error("Failed to load image", path);
 				resolve();
 			};
@@ -366,7 +456,7 @@ export function loadImages(callback) {
 	for (const { placeholder } of equipmentSlots) {
 		slotImages[placeholder] = load("../assets/items/placeholders/" + placeholder + ".png");
 	}
-	for (const key in itemImages) itemImages[key] = load(itemImages[key]);
+	for (const key in itemImages) itemImages[key] = load(itemImages[key], key);
 	boatSprite.image = load(boatSprite.path);
 
 	Promise.all(pending).then(() => callback());
