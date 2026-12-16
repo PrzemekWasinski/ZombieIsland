@@ -1,10 +1,16 @@
-import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.0/+esm';
 import { startGame } from './game.js';
 
-const supabase = createClient(
-	"https://rrfmavvwcgcglfmdftdq.supabase.co",
-	"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJyZm1hdnZ3Y2djZ2xmbWRmdGRxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDkwNDg3ODEsImV4cCI6MjA2NDYyNDc4MX0.q4wYUbtBl4eXaa1g75dgQ-EAuEItptUvOZgAHp6PW4k"
-);
+let accountClient;
+async function getAccountClient() {
+	if (!accountClient) {
+		const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.0/+esm');
+		accountClient = createClient(
+			"https://rrfmavvwcgcglfmdftdq.supabase.co",
+			"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJyZm1hdnZ3Y2djZ2xmbWRmdGRxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDkwNDg3ODEsImV4cCI6MjA2NDYyNDc4MX0.q4wYUbtBl4eXaa1g75dgQ-EAuEItptUvOZgAHp6PW4k"
+		);
+	}
+	return accountClient;
+}
 
 function showAccountMessage(message) {
 	const dialog = document.getElementById("account-message");
@@ -18,6 +24,22 @@ const registerScreen = document.getElementById('register-screen');
 const resetPasswordScreen = document.getElementById('reset-password-screen');
 const updatePasswordScreen = document.getElementById('update-password-screen');
 const gameScreen = document.getElementById('game-screen');
+
+function enterGame(session) {
+	document.body.classList.add("game-active");
+	loginScreen.style.display = "none";
+	gameScreen.style.display = "block";
+	startGame(session);
+}
+
+const guestWarning = document.getElementById("guest-warning");
+document.getElementById("guest-button").onclick = () => {
+	guestWarning.returnValue = "cancel";
+	guestWarning.showModal();
+};
+guestWarning.onclose = () => {
+	if (guestWarning.returnValue === "play") enterGame({ guest: true, userId: null });
+};
 
 //Navigation
 document.getElementById('go-register').onclick = (e) => {
@@ -46,7 +68,9 @@ document.getElementById('back-to-login').onclick = (e) => {
 };
 
 //Register
-document.getElementById('register-button').onclick = async () => {
+document.getElementById('register-button').form.onsubmit = async event => {
+	event.preventDefault();
+	const supabase = await getAccountClient();
 	const username = document.getElementById("register-username").value.trim();
 	const email = document.getElementById('register-email').value.trim();
 	const password = document.getElementById('register-password').value;
@@ -83,19 +107,14 @@ document.getElementById('register-button').onclick = async () => {
 	const user = data.user;
 
 	if (user) {
-		//You can try to edit this but RLS in my DB will reject any new users with stats that are different from this.
 		const { error: insertError } = await supabase.from('Characters').insert({ 
 			id: user.id,
 			username: username,
-			level: 1,
 			gold: 0,
 			health: 100,
 			mapX: 1020,
 			mapY: 1300,
-			inBoat: false,
-			maxHealth: 100,
-			speed: 5,
-			damage: 5
+			inBoat: false
 		});
 
 		if (insertError) {
@@ -110,7 +129,7 @@ document.getElementById('register-button').onclick = async () => {
 };
 
 //Check if credentials are saved on page load
-window.addEventListener('DOMContentLoaded', () => {
+function restoreLogin() {
 	const savedEmail = localStorage.getItem('rememberedEmail');
 	const savedPassword = localStorage.getItem('rememberedPassword');
 
@@ -119,10 +138,14 @@ window.addEventListener('DOMContentLoaded', () => {
 		document.getElementById('login-password').value = savedPassword;
 		document.getElementById('remember-me').checked = true;
 	}
-});
+}
+
+restoreLogin();
 
 //Login
-document.getElementById('login-button').onclick = async () => {
+document.getElementById('login-button').form.onsubmit = async event => {
+	event.preventDefault();
+	const supabase = await getAccountClient();
 	const email = document.getElementById('login-email').value;
 	const password = document.getElementById('login-password').value;
 	const rememberMe = document.getElementById('remember-me').checked;
@@ -142,13 +165,7 @@ document.getElementById('login-button').onclick = async () => {
 	const token = data.session.access_token;
 	const userId = data.user.id;
 
-	//Switch to game
-	document.body.classList.add('game-active');
-	loginScreen.style.display = 'none';
-	gameScreen.style.display = 'block';
-
-	//Start game and pass user ID + token
-	startGame({
+	enterGame({
 		userId,
 		token,
 		async logout() {
@@ -163,7 +180,9 @@ document.getElementById('login-button').onclick = async () => {
 };
 
 //Reset Password
-document.getElementById('reset-password-button').onclick = async () => {
+document.getElementById('reset-password-button').form.onsubmit = async event => {
+	event.preventDefault();
+	const supabase = await getAccountClient();
 	const email = document.getElementById('reset-email').value.trim();
 
 	if (!email) {
@@ -184,7 +203,7 @@ document.getElementById('reset-password-button').onclick = async () => {
 };
 
 //Check for password reset token on page load
-window.addEventListener('DOMContentLoaded', async () => {
+function checkPasswordReset() {
 	//Check URL hash for recovery token
 	const hash = window.location.hash;
 
@@ -194,17 +213,21 @@ window.addEventListener('DOMContentLoaded', async () => {
 		const type = hashParams.get('type');
 
 		if (type === 'recovery' && accessToken) {
-			//User clicked the reset password link from email
+			getAccountClient();
 			loginScreen.style.display = 'none';
 			registerScreen.style.display = 'none';
 			resetPasswordScreen.style.display = 'none';
 			updatePasswordScreen.style.display = 'flex';
 		}
 	}
-});
+}
+
+checkPasswordReset();
 
 //Update Password (after clicking email link)
-document.getElementById('update-password-button').onclick = async () => {
+document.getElementById('update-password-button').form.onsubmit = async event => {
+	event.preventDefault();
+	const supabase = await getAccountClient();
 	const newPassword = document.getElementById('new-password').value;
 	const confirmPassword = document.getElementById('confirm-password').value;
 

@@ -11,98 +11,66 @@
 </head>
 <body>
 
-  <!-- Orientation Warning -->
-  <div id="orientation-warning">
-    <div class="rotate-device-icon"></div>
-    <h1>Rotate Device</h1>
-    <p>Please rotate your screen to landscape mode to play.</p>
-  </div>
+  <section id="desktop-notice" hidden>
+    <h1>Zombie Island</h1>
+    <p>Zombie Island is only available on desktop.</p>
+    <p>Open this page on a computer with a keyboard and mouse to play.</p>
+  </section>
 
-  <!--Login Page-->
-  <div id="login-screen">
-    <div class="login-form-container">
-      <h1>Login</h1>
-      <input type="email" id="login-email" placeholder="Email">
-      <input type="password" id="login-password" placeholder="Password">
+  <canvas id="island" aria-hidden="true"></canvas>
+  <main id="login-screen" class="account-screen">
+    <form class="account-panel" aria-labelledby="login-title">
+      <h1 id="login-title">Zombie Island</h1>
+      <h2>Log in</h2>
+      <label>Email<input type="email" id="login-email" autocomplete="username" required></label>
+      <label>Password<input type="password" id="login-password" autocomplete="current-password" required></label>
       <div class="login-options">
-        <label class="remember-me">
-          <input type="checkbox" id="remember-me">
-          <span>Remember Me</span>
-        </label>
-        <a href="#" id="forgot-password">Forgot Password?</a>
+        <label><input type="checkbox" id="remember-me">Remember me</label>
+        <a href="#" id="forgot-password">Forgot password?</a>
       </div>
-      <button id="login-button">Log In</button>
-      <p>No account? <a href="#" id="go-register">Register</a></p>
-    </div>
-    <div class="login-info-container">
-      <h2>Welcome!</h2>
-      <p>
-        Zombie Island is an online web game set in a massive interactive shared world where players 
-        can interact with each other, chat, explore diverse environments, battle enemies, and collect, trade, 
-        or sell items to upgrade their characters.
-        <br>
-        <br>
-        CONTROLS:
-        <br>
-        <br>
-        • WASD: Move
-        <br>
-        • Space: Attack
-        <br>
-        • F: Use a shop, station or boat
-        <br>
-        • E: Toggle inventory
-        <br>
-        • T: Chat
-        <br>
-        • Enter: Send message
-        <br>
-        • Esc: Menu
-      </p>
-    </div>
-  </div>
+      <button id="login-button">Log in</button>
+      <button type="button" id="guest-button">Play as guest</button>
+      <p>New to the island? <a href="#" id="go-register">Create account</a></p>
+    </form>
+  </main>
 
-  <!--Register Page-->
-<div id="register-screen" style="display:none;">
-  <div class="register-form-container">
-    <h1>Register</h1>
-    <input type="text" id="register-username" placeholder="Username">
-    <input type="email" id="register-email" placeholder="Email">
-    <input type="password" id="register-password" placeholder="Password">
-    <input type="password" id="register-confirm-password" placeholder="Confirm Password">
-    <button id="register-button">Register</button>
-    <p>Have an account? <a href="#" id="go-login">Login</a></p>
-  </div>
-</div>
+  <section id="register-screen" class="account-screen" style="display:none">
+    <form class="account-panel" aria-labelledby="register-title">
+      <h1>Zombie Island</h1>
+      <h2 id="register-title">Create account</h2>
+      <label>Username<input type="text" id="register-username" autocomplete="username" required></label>
+      <label>Email<input type="email" id="register-email" autocomplete="email" required></label>
+      <label>Password<input type="password" id="register-password" autocomplete="new-password" required></label>
+      <label>Confirm password<input type="password" id="register-confirm-password" autocomplete="new-password" required></label>
+      <button id="register-button">Create account</button>
+      <p>Already have an account? <a href="#" id="go-login">Log in</a></p>
+    </form>
+  </section>
 
-  <!--Reset Password Page-->
-<div id="reset-password-screen" style="display:none;">
-  <div class="reset-password-form-container">
-    <h1>Reset Password</h1>
-    <p class="reset-description">Enter your email address and we'll send you a link to reset your password.</p>
-    <input type="email" id="reset-email" placeholder="Email">
-    <button id="reset-password-button">Send Reset Link</button>
-    <p><a href="#" id="back-to-login">Back to Login</a></p>
-  </div>
-</div>
+  <section id="reset-password-screen" class="account-screen" style="display:none">
+    <form class="account-panel">
+      <h1>Zombie Island</h1>
+      <h2>Reset password</h2>
+      <p>Enter your email to get a password reset link.</p>
+      <label>Email<input type="email" id="reset-email" autocomplete="email" required></label>
+      <button id="reset-password-button">Send reset link</button>
+      <p><a href="#" id="back-to-login">Back to login</a></p>
+    </form>
+  </section>
 
-  <!--Update Password Page-->
-<div id="update-password-screen" style="display:none;">
-  <div class="update-password-form-container">
-    <h1>Update Password</h1>
-    <p class="reset-description">Enter your new password below.</p>
-    <input type="password" id="new-password" placeholder="New Password">
-    <input type="password" id="confirm-password" placeholder="Confirm Password">
-    <button id="update-password-button">Update Password</button>
-  </div>
-</div>
+  <section id="update-password-screen" class="account-screen" style="display:none">
+    <form class="account-panel">
+      <h1>Zombie Island</h1>
+      <h2>Update password</h2>
+      <label>New password<input type="password" id="new-password" autocomplete="new-password" required></label>
+      <label>Confirm password<input type="password" id="confirm-password" autocomplete="new-password" required></label>
+      <button id="update-password-button">Update password</button>
+    </form>
+  </section>
 
   <!--Game Page-->
   <div id="game-screen" style="display:none; position: relative;">
     <canvas id="game" width="1891" height="1037"></canvas>
-    <div id="mobile-chat-tap-area" style="position: absolute; display: none; z-index: 1000;">
-      <input type="text" id="mobile-chat-input" style="width: 100%; height: 100%; font-size: 16px; background: transparent; border: none; color: transparent; caret-color: transparent; padding: 0; margin: 0;" autocomplete="off">
-    </div>
   </div>
 
   <dialog id="customise" aria-labelledby="custom-title">
@@ -110,6 +78,7 @@
       <h2 id="custom-title">Character customisation</h2>
       <button id="custom-close" aria-label="Cancel">X</button>
     </header>
+    <p class="custom-help">Choose a hairstyle and colours for your hair, skin and eyes. Save to apply your changes.</p>
     <div class="custom-body">
       <section class="custom-preview">
         <canvas width="32" height="36" aria-label="Character preview"></canvas>
@@ -132,6 +101,15 @@
     </footer>
   </dialog>
 
+  <dialog id="guest-warning" aria-labelledby="guest-title" aria-describedby="guest-details">
+    <h2 id="guest-title">Play without saving?</h2>
+    <p id="guest-details">Your guest character, items and progress will be permanently lost if you close or refresh the page, log out, or lose connection.</p>
+    <form method="dialog">
+      <button value="cancel" autofocus>Cancel</button>
+      <button value="play">Play as guest</button>
+    </form>
+  </dialog>
+
   <dialog id="account-message" aria-labelledby="account-message-text">
     <p id="account-message-text"></p>
     <form method="dialog">
@@ -139,6 +117,17 @@
     </form>
   </dialog>
 
-  <script src="./JS/main.js" type="module"></script>
+  <script>
+    const tablet = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+    const handheld = /Android|iPhone|iPad|iPod|Mobile|Tablet|Silk\//i.test(navigator.userAgent);
+    if (navigator.userAgentData?.mobile || handheld || tablet) {
+      const notice = document.getElementById("desktop-notice");
+      document.body.replaceChildren(notice);
+      notice.hidden = false;
+    } else {
+      import("./JS/account.js");
+      import("./JS/main.js");
+    }
+  </script>
 </body>
 </html>

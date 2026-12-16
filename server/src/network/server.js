@@ -35,23 +35,39 @@ function sendInventoryUpdate(player, droppedStack, armour) {
 		inventory: player.inventory,
 		droppedStack,
 		armour,
-		activeSlot: player.activeSlot,
-		baseMaxHealth: player.baseMaxHealth,
-		speed: player.speed,
-		damage: player.damage
+		activeSlot: player.activeSlot
 	}));
 }
 
 export async function startWebSocket(config, url, apiKey) {
 	const worldStartedAt = Date.now();
-	const { MOVE_SPEED, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASSABLE_TILES, PLAYER_SPAWN, ENEMY_SPAWNS, OBJECT_SPAWNS, MAP, biomes } = config;
+	const { TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASSABLE_TILES, PLAYER_SPAWN, ENEMY_SPAWNS, OBJECT_SPAWNS, MAP, biomes } = config;
 
 	const server = http.createServer();
 	const wss = new WebSocketServer({ server });
 
+	//Discard disconnected guests even if the browser never sends a close frame
+	const guestHeartbeat = setInterval(() => {
+		for (const ws of wss.clients) {
+			if (ws.userId !== null || ws.readyState !== 1) continue;
+			if (ws.awaitingPong) {
+				ws.terminate();
+				continue;
+			}
+			ws.awaitingPong = true;
+			ws.ping();
+		}
+	}, 30000);
+	wss.on("close", () => clearInterval(guestHeartbeat));
+
 	const supabase = createClient(url, apiKey);
 
-	await updateStats("active_players", 0, supabase); //Set active players to 0
+	function updatePlayerCount() {
+		const accounts = Object.values(players).filter(player => player.dbID !== null);
+		return updateStats("active_players", accounts.length, supabase);
+	}
+
+	await updatePlayerCount();
 
 	server.listen(8080, () => {
 		console.log("WebSocket server running");
@@ -59,6 +75,7 @@ export async function startWebSocket(config, url, apiKey) {
 
 	wss.on("connection", (ws) => {
 		let playerId = null;
+		let authStarted = false;
 
 		ws.on("message", async (message) => {
 			try {
@@ -66,85 +83,104 @@ export async function startWebSocket(config, url, apiKey) {
 
 				//Handle user authentication
 				if (data.type === "auth") {
-					const { data: userData, error } = await supabase.auth.getUser(data.token);
+					if (authStarted) return;
+					authStarted = true;
+					const guest = data.guest === true;
+					const id = getNextId();
+					const inventory = {};
+					let appearance = null;
+					let characterData;
+					if (guest) {
+						ws.userId = null;
+						ws.on("pong", () => { ws.awaitingPong = false; });
+						characterData = {
+							username: "Guest",
+							mapX: PLAYER_SPAWN[0],
+							mapY: PLAYER_SPAWN[1],
+							health: config.PLAYER_BASE_HEALTH,
+							inBoat: false
+						};
+					} else {
+						const { data: userData, error } = await supabase.auth.getUser(data.token);
 
-					if (error || !userData.user) {
-						console.error("Authentication failed:", error.message);
-						return ws.close();
-					}
+						if (error || !userData.user) {
+							console.error("Authentication failed:", error?.message);
+							return ws.close();
+						}
 
-					ws.userId = userData.user.id;
+						ws.userId = userData.user.id;
+						appearance = readAppearance(userData.user.user_metadata?.appearance);
 
-					// Check if this user is already connected and disconnect the old session
-					for (const existingPlayerId in players) {
-						const existingPlayer = players[existingPlayerId];
-						if (existingPlayer.dbID === ws.userId) {
-							// Broadcast leave message for the old session
-							broadcast({
-								type: "leave",
-								id: existingPlayer.id
-							}, wss);
+						// Check if this user is already connected and disconnect the old session
+						for (const existingPlayerId in players) {
+							const existingPlayer = players[existingPlayerId];
+							if (existingPlayer.dbID === ws.userId) {
+								// Broadcast leave message for the old session
+								broadcast({
+									type: "leave",
+									id: existingPlayer.id
+								}, wss);
 
-							// Close the old websocket connection
-							if (existingPlayer.ws && existingPlayer.ws.readyState === 1) {
-								existingPlayer.ws.close();
+								// Close the old websocket connection
+								if (existingPlayer.ws && existingPlayer.ws.readyState === 1) {
+									existingPlayer.ws.close();
+								}
+
+								// Remove the old player from memory
+								delete players[existingPlayerId];
+								await updatePlayerCount();
+								break;
 							}
+						}
 
-							// Remove the old player from memory
-							delete players[existingPlayerId];
-							await updateStats("active_players", Object.keys(players).length, supabase);
-							break;
+						const { data: character, error: fetchError } = await supabase
+							.from("Characters")
+							.select("*")
+							.eq("id", ws.userId)
+							.single();
+
+						if (fetchError || !character) {
+							console.error("Failed to retrieve player data:", fetchError?.message);
+							return ws.close();
+						}
+
+						characterData = character;
+						//Move returning players off blocked tiles
+						const savedTile = MAP[character.mapY]?.[character.mapX];
+						if (!character.inBoat && !PASSABLE_TILES.includes(savedTile)) {
+							[characterData.mapX, characterData.mapY] = PLAYER_SPAWN;
+						}
+						const { data: inv, error: invError } = await supabase
+							.from("InventoryItems")
+							.select("*")
+							.eq("playerID", ws.userId);
+
+						if (invError) {
+							console.error("Failed to load inventory", invError);
+							return ws.close();
+						}
+						if (inv) {
+							for (let i = 0; i < inv.length; i++) {
+								if (!Object.hasOwn(items, inv[i].itemName)) continue;
+								inventory[inv[i].itemName] = {
+									itemName: inv[i].itemName,
+									itemAmount: inv[i].itemAmount
+								}
+							}
+						}
+
+						//Import legacy balances only when no inventory record exists
+						const legacyGold = Number(characterData.gold);
+						if (!inventory.Gold && legacyGold > 0) {
+							if (!await saveItem("Gold", ws.userId, supabase, legacyGold)) return ws.close();
+							inventory.Gold = { itemName: "Gold", itemAmount: legacyGold };
 						}
 					}
 
-					const { data: characterData, error: fetchError } = await supabase
-						.from("Characters")
-						.select("*")
-						.eq("id", ws.userId)
-						.single();
-
-					if (fetchError || !characterData) {
-						console.error("Failed to retrieve player data:", fetchError.message);
-						return;
-					}
-
-					//Assign a new in game player ID
-					let id = getNextId()
-					playerId = id;
-
-					//Set playerId on the websocket client for game loop lookup
-					ws.playerId = id;
-
-					//Create and store the player object
-					let inventory = {};
-					const { data: inv, error: invError } = await supabase
-						.from("InventoryItems")
-						.select("*")
-						.eq("playerID", ws.userId);
-
-					if (invError) {
-						console.error("Failed to load inventory", invError);
-						return ws.close();
-					}
-					if (inv) {
-						for (let i = 0; i < inv.length; i++) {
-							if (!Object.hasOwn(items, inv[i].itemName)) continue;
-							inventory[inv[i].itemName] = {
-								itemName: inv[i].itemName,
-								itemAmount: inv[i].itemAmount
-							}
-						}
-					}
-
-					//Import legacy balances only when no inventory record exists
-					const legacyGold = Number(characterData.gold);
-					if (!inventory.Gold && legacyGold > 0) {
-						if (!await saveItem("Gold", ws.userId, supabase, legacyGold)) return ws.close();
-						inventory.Gold = { itemName: "Gold", itemAmount: legacyGold };
-					}
-
-					const equipped = await restoreEquipment(inventory, data.armour, ws.userId, supabase);
+					const equipped = await restoreEquipment(inventory, guest ? null : data.armour, ws.userId, supabase);
 					if (!equipped || ws.readyState !== 1) return ws.close();
+					playerId = id;
+					ws.playerId = id;
 					players[id] = {
 						id,
 						ws, //Attach websocket connection
@@ -156,23 +192,21 @@ export async function startWebSocket(config, url, apiKey) {
 						targetX: (characterData.mapX * TILE_SIZE) + (Math.floor(TILE_SIZE / 2)),
 						targetY: (characterData.mapY * TILE_SIZE) + (Math.floor(TILE_SIZE / 2)),
 						health: characterData.health,
-						maxHealth: characterData.maxHealth,
-						baseMaxHealth: characterData.maxHealth,
+						maxHealth: config.PLAYER_BASE_HEALTH,
+						armourSpeedPercent: 0,
 						armour: {},
 						activeSlot: "weapon",
 						effects: {},
-						appearance: readAppearance(userData.user.user_metadata?.appearance),
-						damage: characterData.damage,
+						appearance,
+						damage: config.PLAYER_BASE_DAMAGE,
 						map: getMap(characterData.mapY, characterData.mapX, MAP, VISIBLE_TILES_X, VISIBLE_TILES_Y),
 						movingUp: false,
 						movingDown: false,
 						movingLeft: false,
 						movingRight: false,
-						speed: characterData.speed,
 						lastMapX: characterData.mapX,
 						lastMapY: characterData.mapY,
 						username: characterData.username,
-						level: characterData.level,
 						inBoat: characterData.inBoat,
 						messages: [],
 						inventory: inventory,
@@ -205,6 +239,7 @@ export async function startWebSocket(config, url, apiKey) {
 						potionRecipes,
 						shopCurrency,
 						serverTime: Date.now() - worldStartedAt,
+						chatLimit: config.CHAT_LIMIT,
 						attackCooldown: config.PLAYER_ATTACK_COOLDOWN_MS,
 						id,
 						player: serializableNewPlayer //Send only this player's data
@@ -212,7 +247,7 @@ export async function startWebSocket(config, url, apiKey) {
 
 					ws.send(JSON.stringify(getNearbyObjects(players[id], MAP)));
 					sendNearbyDrops(players[id], drops, wss);
-					await updateStats("active_players", Object.keys(players).length, supabase);
+					if (!guest) await updatePlayerCount();
 
 					// Broadcast join message to all players as a system message
 					broadcast({
@@ -288,7 +323,7 @@ export async function startWebSocket(config, url, apiKey) {
 
 						broadcastToNearby(player, attackUpdate, wss, players);
 
-						const { pickaxe, damage, objectDamage } = attackStats(player, currentTime);
+						const { pickaxe, damage, objectDamage, dropChance } = attackStats(player, currentTime);
 						let attackHit = false;
 
 						for (const enemyID in enemies) {
@@ -314,7 +349,6 @@ export async function startWebSocket(config, url, apiKey) {
 										health: enemy.health,
 										maxHealth: enemy.maxHealth,
 										name: enemy.name,
-										level: enemy.level,
 										direction: enemy.direction,
 										knockedBack: Boolean(enemy.knockback),
 										hit: true,
@@ -339,7 +373,7 @@ export async function startWebSocket(config, url, apiKey) {
 									object.lastHitTime = Date.now(); // Track when object was hit for flash effect
 
 									const stats = OBJECT_SPAWNS[object.location].objectStats;
-									const rewards = rollObjectDrops(object, oldHealth, stats);
+									const rewards = rollObjectDrops(object, oldHealth, stats, dropChance);
 									for (const reward of rewards) {
 										const dropID = getNextDropID();
 										const offsets = [[0, -1], [0, 1], [-1, 0], [1, 0]];
@@ -363,7 +397,6 @@ export async function startWebSocket(config, url, apiKey) {
 										health: object.health,
 										maxHealth: object.maxHealth,
 										name: object.name,
-										level: object.level,
 										damageDealt: objectDamage,
 										lastHitTime: object.lastHitTime
 									}, wss, players);
@@ -393,7 +426,9 @@ export async function startWebSocket(config, url, apiKey) {
 								inventory: shop.inventory
 							}));
 						} else {
-							ws.send(JSON.stringify({ type: "sell" }));
+							const prices = {};
+							for (const name of Object.keys(items)) prices[name] = getItemValue(name);
+							ws.send(JSON.stringify({ type: "sell", prices }));
 						}
 					} else if (data.dir === "customise" && data.pressed) {
 						const appearance = readAppearance(data.appearance);
@@ -414,6 +449,7 @@ export async function startWebSocket(config, url, apiKey) {
 							ws.send(JSON.stringify({ type: "craftResult", ...result, item: data.item }));
 						}
 					} else if (data.dir === "message" && data.pressed) {
+						if (typeof data.message !== "string" || data.message.length > config.CHAT_LIMIT || !data.message.trim()) return;
 						const targetPlayer = players[playerId];
 						if (targetPlayer && targetPlayer.dbID === data.playerID) {
 							targetPlayer.messages.push({
@@ -441,8 +477,8 @@ export async function startWebSocket(config, url, apiKey) {
 							const amount = data.stackIndex === undefined ? 1 : stackAmount(item.itemAmount, data.stackIndex, itemName);
 							if (data.stackIndex !== undefined && data.stackAmount !== amount) return;
 							if (amount > 0 && item.itemAmount >= amount) {
-								// Find valid adjacent tile (base tiles 0, 1, 2, 3, 4 only)
-								const validTiles = [0, 1, 2, 3, 4];
+								//Find a nearby tile for the dropped item
+								const validTiles = [0, ...PASSABLE_TILES];
 								const adjacentOffsets = [
 									{ x: 0, y: -1 },  // Up
 									{ x: 0, y: 1 },   // Down
@@ -576,7 +612,8 @@ export async function startWebSocket(config, url, apiKey) {
 		ws.on("close", async () => {
 			if (playerId !== null) {
 				const leavingPlayer = players[playerId];
-				const username = leavingPlayer ? leavingPlayer.username : "Unknown Player";
+				if (!leavingPlayer) return;
+				const username = leavingPlayer.username;
 
 				console.log(`Player ${username} disconnected.`);
 
@@ -589,7 +626,7 @@ export async function startWebSocket(config, url, apiKey) {
 				}, wss);
 
 				delete players[playerId];
-				await updateStats("active_players", Object.keys(players).length, supabase);
+				if (leavingPlayer.dbID !== null) await updatePlayerCount();
 
 				broadcast({
 					type: "leave",

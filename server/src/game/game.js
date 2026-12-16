@@ -47,7 +47,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 updates.push({
                     type: "join",
                     player: {
-                        id: player.id, username: player.username, level: player.level,
+                        id: player.id, username: player.username,
                         mapX: player.mapX, mapY: player.mapY,
                         pixelX: player.pixelX, pixelY: player.pixelY,
                         targetX: player.pixelX, targetY: player.pixelY,
@@ -87,7 +87,6 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 update.name = enemy.name;
                 update.health = enemy.health;
                 update.maxHealth = enemy.maxHealth;
-                update.level = enemy.level;
             }
             updates.push(update);
         }
@@ -125,19 +124,18 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
             const loc = enemy.location;
             locationData[loc]--;
 
-            for (let i = 0; i < ENEMY_SPAWNS[loc].enemyStats.possibleDrops.length; i++) {
-                let possibleDrop = ENEMY_SPAWNS[loc].enemyStats.possibleDrops[i]
-                const rolls = possibleDrop.roll || 1;
-
-                // Roll multiple times based on the roll property
-                for (let r = 0; r < rolls; r++) {
-                    const rand = Math.floor(Math.random() * 100) + 1;
-                    if (rand <= possibleDrop.chance) {
-                        const dropID = getNextDropID();
-                        spawnDrop(possibleDrop, enemy.pixelX, enemy.pixelY, dropID, drops, TILE_SIZE);
-                        newDrops.add(dropID); //Track new drop
-                    }
+            for (const drop of ENEMY_SPAWNS[loc].enemyStats.possibleDrops) {
+                let quantity = 1;
+                if (drop.maxQuantity !== undefined) {
+                    quantity = Math.floor(Math.random() * (drop.maxQuantity + 1));
+                    if (quantity === 0) continue;
+                } else if (Math.random() * 100 >= drop.chance) {
+                    continue;
                 }
+
+                const dropID = getNextDropID();
+                spawnDrop({ ...drop, quantity }, enemy.pixelX, enemy.pixelY, dropID, drops, TILE_SIZE);
+                newDrops.add(dropID);
             }
 
             delete enemies[id];
@@ -243,7 +241,9 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
             } else {
                 let velocityX = 0;
                 let velocityY = 0;
-                const moveSpeed = player.effects.swiftness > currentTime ? player.speed * 1.2 : player.speed;
+                const armourBonus = player.inBoat ? 0 : player.armourSpeedPercent;
+                const potionBonus = player.effects.swiftness > currentTime ? 20 : 0;
+                const moveSpeed = config.PLAYER_BASE_SPEED * (1 + (armourBonus + potionBonus) / 100);
 
                 if (player.movingUp) velocityY = -moveSpeed;
                 else if (player.movingDown) velocityY = moveSpeed;
@@ -467,18 +467,12 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 const checkX = newTileX;
                 const checkY = currentTileY;
 
-                const isBlockedCoordinate =
-                    (checkY === 1301 && checkX === 1009) ||
-                    (checkY === 1300 && checkX === 1009) ||
-                    (checkY === 1299 && checkX === 1009);
-
                 const tile = MAP[checkY]?.[checkX];
                 const isPassable = PASSABLE_TILES.includes(tile) && !occupiedTiles.has(checkY * MAP[0].length + checkX);
 
                 if (
                     checkY < 0 || checkY >= MAP.length || checkX < 0 || checkX >= MAP[0].length ||
-                    !isPassable ||
-                    isBlockedCoordinate
+                    !isPassable || (checkX === 1009 && checkY >= 1299 && checkY <= 1301)
                 ) {
                     newPixelX = velocityX > 0 ? currentTileX * TILE_SIZE + TILE_SIZE - 1 : currentTileX * TILE_SIZE;
                 }
@@ -488,18 +482,12 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 const checkX = currentTileX;
                 const checkY = newTileY;
 
-                const isBlockedCoordinate =
-                    (checkY === 1301 && checkX === 1009) ||
-                    (checkY === 1300 && checkX === 1009) ||
-                    (checkY === 1299 && checkX === 1009);
-
                 const tile = MAP[checkY]?.[checkX];
                 const isPassable = PASSABLE_TILES.includes(tile) && !occupiedTiles.has(checkY * MAP[0].length + checkX);
 
                 if (
                     checkY < 0 || checkY >= MAP.length || checkX < 0 || checkX >= MAP[0].length ||
-                    !isPassable ||
-                    isBlockedCoordinate
+                    !isPassable || (checkX === 1009 && checkY >= 1299 && checkY <= 1301)
                 ) {
                     newPixelY = velocityY > 0 ? currentTileY * TILE_SIZE + TILE_SIZE - 1 : currentTileY * TILE_SIZE;
                 }
@@ -514,7 +502,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
 
                 if (
                     checkY < 0 || checkY >= MAP.length || checkX < 0 || checkX >= MAP[0].length ||
-                    !isPassable
+                    !isPassable || (checkX === 1009 && checkY >= 1299 && checkY <= 1301)
                 ) {
                     newPixelX = enemy.pixelX;
                     newPixelY = enemy.pixelY;
@@ -541,6 +529,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                 const dy = Math.abs(player.pixelY - drop.pixelY);
                 if (dx < TILE_SIZE * 0.4 && dy < TILE_SIZE * 0.4) {
                     if (drop.name === "Heart") {
+                        if (player.health <= 0) continue;
                         player.health = Math.min(player.maxHealth, player.health + drop.value);
                         player.healthChanged = true;
                         deadDrops.push(dropID);

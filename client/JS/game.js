@@ -1,13 +1,13 @@
 import { createCustomiser } from "./customise.js";
-import { drawButton, drawClose } from "./ui.js";
+import { drawClose } from "./ui.js";
 import { equipmentSlots, DEFAULT_EQUIPMENT, loadImages, sprites, playerImages } from "./images.js";
 import {
-	setGameFont, drawGameText, drawPauseMenu, drawItemTooltip, drawCrafting, recipeList, applyCameraZoom, drawDamageNumbers, drawMap, drawPlayer, drawPlayerNames, drawEnemy, drawDrop, drawObject, menuCloseButton, drawInventory, drawDraggedItem, isNearby,
+	drawPauseMenu, drawItemTooltip, drawCrafting, recipeList, applyCameraZoom, drawDamageNumbers, drawMap, drawPlayer, drawPlayerNames, drawEnemy, drawDrop, drawObject, menuCloseButton, drawInventory, drawDraggedItem, isNearby,
 	drawInteractionPrompt, drawHUD, createHotbar, drawHotbar, drawChatBox, drawPickupNotifications, drawChatToggleButton,
-	getWorldTime, drawWorldLighting, drawMinimap, drawMobileChatBox, drawMobileKeyboard, updatePlayerMotion
+	getWorldTime, prepareWorldLighting, drawWorldLighting, drawMinimap, updatePlayerMotion
 } from "./functions.js"
 
-export function startGame({ userId, token, logout, saveAppearance }) {
+export function startGame({ userId, token, logout, saveAppearance, guest = false }) {
 	/////////////////////////////////
 	/// SERVER CONFIGURATION HERE ///	
 	/////////////////////////////////
@@ -16,7 +16,15 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 	const socket = new WebSocket("ws://localhost:8080"); //Local server
 
 	const armourKey = "armour:" + userId;
+	if (guest) {
+		window.addEventListener("pagehide", () => socket.close(), { once: true });
+		socket.onclose = () => window.location.reload();
+	}
 	socket.onopen = () => {
+		if (guest) {
+			socket.send(JSON.stringify({ type: "auth", guest: true }));
+			return;
+		}
 		let armour = {};
 		try {
 			armour = JSON.parse(localStorage.getItem(armourKey) || "{}");
@@ -78,173 +86,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 				return;
 			}
 			if (closeMenuAt(e) || handleCraftingInput(e)) return;
-			if (!beginItemDrag(e, "mouse")) mouseLeftClicked = true;
-		}
-	});
-
-	// Mobile touch controls
-	let activeTouches = new Map(); // Track active touch buttons
-	let touchStartTimes = new Map(); // Track when each touch started (for hold detection)
-	let touchStartPositions = new Map(); // Track where each touch started
-
-	let lastTouchWasButton = false; // Track if last touch was on a mobile button
-	let lastShopPurchaseTime = 0; // Prevent rapid-fire purchases
-	const SHOP_PURCHASE_COOLDOWN = 300; // 300ms cooldown between purchases
-
-	canvas.addEventListener('touchstart', (e) => {
-		e.preventDefault();
-		if (inPauseMenu) return handlePauseClick(e.changedTouches[0]);
-		for (let i = 0; i < e.changedTouches.length; i++) {
-			const touch = e.changedTouches[i];
-			const cell = hotbarAt(touch);
-			if (cell) {
-				hotbarTouches.set(touch.identifier, cell);
-				continue;
-			}
-			const list = listAt(touch);
-			if (list) {
-				if (!crafting.swipe) {
-					crafting.swipe = { id: touch.identifier, y: itemPointer(touch).y, scroll: crafting.scroll, list };
-				}
-				continue;
-			}
-			if (closeMenuAt(touch) || handleCraftingInput(touch) || beginItemDrag(touch, touch.identifier)) continue;
-			const touchX = (touch.clientX - rect.left) * scaleX;
-			const touchY = (touch.clientY - rect.top) * scaleY;
-
-			// Store touch for mobile button handling
-			activeTouches.set(touch.identifier, { x: touchX, y: touchY });
-			touchStartTimes.set(touch.identifier, Date.now());
-			touchStartPositions.set(touch.identifier, { x: touchX, y: touchY });
-
-			// Set mouse position for potential UI clicks
-			mouseLeftX = touchX;
-			mouseLeftY = touchY;
-			// Will set mouseLeftClicked = true later if not touching a mobile button
-			lastTouchWasButton = false;
-		}
-	});
-
-	canvas.addEventListener('touchend', (e) => {
-		e.preventDefault();
-		for (let i = 0; i < e.changedTouches.length; i++) {
-			const touch = e.changedTouches[i];
-			const cell = hotbarTouches.get(touch.identifier);
-			if (cell) {
-				hotbarTouches.delete(touch.identifier);
-				if (cell === hotbarAt(touch)) useHotbar(cell);
-				continue;
-			}
-			const swipe = crafting?.swipe;
-			if (swipe?.id === touch.identifier) {
-				crafting.swipe = null;
-				if (!swipe.moved && Math.abs(swipe.y - itemPointer(touch).y) <= 8) handleCraftingInput(touch);
-				continue;
-			}
-			if (finishItemDrag(touch, touch.identifier)) continue;
-			const touchEndX = (touch.clientX - rect.left) * scaleX;
-			const touchEndY = (touch.clientY - rect.top) * scaleY;
-			const touchStartTime = touchStartTimes.get(touch.identifier);
-			const touchStartPos = touchStartPositions.get(touch.identifier);
-			const touchDuration = Date.now() - (touchStartTime || 0);
-
-
-			const moveDist = touchStartPos ? Math.sqrt(Math.pow(touchEndX - touchStartPos.x, 2) + Math.pow(touchEndY - touchStartPos.y, 2)) : 0;
-			const isTap = touchDuration < 500 && moveDist < 20;
-
-			if (isMobile && mobileKeyboardVisible && mobileKeyboardData && isTap) {
-				let keyPressed = false;
-				for (const keyData of mobileKeyboardData.keys) {
-					if (touchEndX >= keyData.x && touchEndX <= keyData.x + keyData.width &&
-					    touchEndY >= keyData.y && touchEndY <= keyData.y + keyData.height) {
-
-						if (keyData.key === 'Close') {
-							setTyping(false);
-						} else if (keyData.key === 'Enter') {
-							sendChat();
-						} else if (keyData.key === 'Backspace') {
-							// Remove last character
-							inputString = inputString.slice(0, -1);
-						} else {
-							// Add character to input
-							inputString += keyData.key;
-						}
-
-						keyPressed = true;
-						break;
-					}
-				}
-
-				// If keyboard key was pressed, skip all other touch handling
-				if (keyPressed) {
-					activeTouches.delete(touch.identifier);
-					touchStartTimes.delete(touch.identifier);
-					touchStartPositions.delete(touch.identifier);
-					continue;
-				}
-			}
-
-			// Handle chat box tap to open keyboard (only when keyboard is closed)
-			if (isMobile && !mobileKeyboardVisible && chatBoxBounds && isTap) {
-				if (touchEndX >= chatBoxBounds.chatX && touchEndX <= chatBoxBounds.chatX + chatBoxBounds.chatWidth &&
-				    touchEndY >= chatBoxBounds.chatY && touchEndY <= chatBoxBounds.chatY + chatBoxBounds.chatHeight) {
-					setTyping(true);
-					activeTouches.delete(touch.identifier);
-					touchStartTimes.delete(touch.identifier);
-					touchStartPositions.delete(touch.identifier);
-					continue;
-				}
-			} 
-
-
-			if (isTap) {
-				if (inSellInventory) {
-					const now = Date.now();
-					if (now - lastShopPurchaseTime >= SHOP_PURCHASE_COOLDOWN) {
-						for (const item in inventory) {
-							const currentItem = inventory[item];
-							if (item === shopCurrency || !currentItem.itemAmount) continue;
-							if (touchEndX >= currentItem.xPosition && touchEndX <= currentItem.xPosition + 80 &&
-							    touchEndY >= currentItem.yPosition && touchEndY <= currentItem.yPosition + 80) {
-								socket.send(JSON.stringify({
-									type: "keydown",
-									dir: "sellItem",
-									pressed: true,
-									playerID: userId,
-									item: currentItem.itemName
-								}));
-								lastShopPurchaseTime = now;
-								break;
-							}
-						}
-					}
-				}
-			}
-
-			activeTouches.delete(touch.identifier);
-			touchStartTimes.delete(touch.identifier);
-			touchStartPositions.delete(touch.identifier);
-		}
-	});
-
-	canvas.addEventListener('touchmove', (e) => {
-		e.preventDefault();
-		for (let i = 0; i < e.changedTouches.length; i++) {
-			const touch = e.changedTouches[i];
-			if (hotbarTouches.has(touch.identifier)) continue;
-			const swipe = crafting?.swipe;
-			if (swipe?.id === touch.identifier) {
-				const delta = swipe.y - itemPointer(touch).y;
-				if (Math.abs(delta) > 8) swipe.moved = true;
-				if (swipe.moved) scrollList(swipe.scroll + delta, swipe.list);
-				continue;
-			}
-			if (moveItemDrag(touch, touch.identifier)) continue;
-			const touchX = (touch.clientX - rect.left) * scaleX;
-			const touchY = (touch.clientY - rect.top) * scaleY;
-
-			// Update touch position
-			activeTouches.set(touch.identifier, { x: touchX, y: touchY });
+			if (!beginItemDrag(e)) mouseLeftClicked = true;
 		}
 	});
 
@@ -261,7 +103,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 	let crafting = null;
 	const customiser = createCustomiser(async appearance => {
 		if (socket.readyState !== WebSocket.OPEN) throw new Error("Disconnected");
-		await saveAppearance(appearance);
+		if (!guest) await saveAppearance(appearance);
 		socket.send(JSON.stringify({ type: "keydown", dir: "customise", pressed: true, appearance }));
 	});
 	let armourRecipes = [];
@@ -307,9 +149,6 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		const button = crafting.buttons.find(b => x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height);
 		if (!button) return false;
 		if (button.purchase) {
-			const now = Date.now();
-			if (isMobile && now - lastShopPurchaseTime < SHOP_PURCHASE_COOLDOWN) return true;
-			lastShopPurchaseTime = now;
 			socket.send(JSON.stringify({ type: "keydown", dir: "buyItem", pressed: true, item: button.purchase, playerID: userId }));
 		} else if (button.recipe) {
 			if (crafting.pending) return true;
@@ -320,20 +159,19 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		else {
 			crafting.tab = button.label;
 			crafting.scroll = 0;
-			crafting.swipe = null;
 			crafting.buttons = [];
 			crafting.message = "";
 		}
 		return true;
 	}
 	let inSellInventory = false;
+	let sellPrices = {};
 	let inPauseMenu = false;
 	let pauseButtons = null;
 	let loggingOut = false;
 
 	function releaseInputs() {
 		mouseLeftClicked = false;
-		activeTouches.clear();
 		for (const key of Object.keys(keysHeld)) {
 			if (!keysHeld[key]) continue;
 			keysHeld[key] = false;
@@ -350,6 +188,10 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		if (inside(pauseButtons.logout)) {
 			loggingOut = true;
 			try {
+				if (guest) {
+					socket.close();
+					return;
+				}
 				await logout();
 				window.location.href = "/";
 			} catch {
@@ -369,17 +211,19 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 	const slots = Array.from({ length: 32 }, () => ({ stack: null }));
 	let drag = null;
 	const hotbar = createHotbar(gear, slots);
-	const hotbarTouches = new Map();
 	let consumables = new Set();
 
 	function showHotbar() {
 		return players[playerId] && !customiser.open && !inPauseMenu && !inInventory &&
-			!inSellInventory && !crafting && !isTyping && !mobileKeyboardVisible;
+			!inSellInventory && !crafting && !isTyping;
 	}
 
 	function hotbarAt(event) {
 		if (!showHotbar()) return null;
-		const { x, y } = itemPointer(event);
+		return hotbarCell(itemPointer(event));
+	}
+
+	function hotbarCell({ x, y }) {
 		if (x < hotbar.x || x >= hotbar.x + hotbar.width || y < hotbar.y || y >= hotbar.y + hotbar.height) return null;
 		//Keep clicks on the frame from triggering attacks
 		return hotbar.cells.find(cell => x >= cell.x && x < cell.x + 80 && y >= cell.y && y < cell.y + 80) ?? hotbar;
@@ -431,7 +275,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 	}
 
 	function closeMenuAt(event) {
-		if ((!inInventory && !inSellInventory) || mobileKeyboardVisible) return false;
+		if (!inInventory && !inSellInventory) return false;
 		const { x, y } = itemPointer(event);
 		const button = menuCloseButton();
 		if (x < button.x || x >= button.x + button.size || y < button.y || y >= button.y + button.size) return false;
@@ -452,18 +296,18 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		return { x, y, target };
 	}
 
-	function beginItemDrag(event, id) {
-		if (!inInventory || inSellInventory || mobileKeyboardVisible || drag) return false;
+	function beginItemDrag(event) {
+		if (!inInventory || inSellInventory || drag) return false;
 		const { x, y, target } = itemPointer(event);
 		if (!target?.stack) return false;
-		drag = { id, source: target, startX: x, startY: y, clientX: event.clientX, clientY: event.clientY, time: Date.now(), active: false };
+		drag = { source: target, startX: x, startY: y, clientX: event.clientX, clientY: event.clientY, active: false };
 		return true;
 	}
 
-	function moveItemDrag(event, id) {
-		if (drag?.id !== id) return false;
+	function moveItemDrag(event) {
+		if (!drag) return false;
 		Object.assign(drag, itemPointer(event));
-		if (Math.hypot(event.clientX - drag.clientX, event.clientY - drag.clientY) > (id === "mouse" ? 6 : 10)) {
+		if (Math.hypot(event.clientX - drag.clientX, event.clientY - drag.clientY) > 6) {
 			drag.active = true;
 		}
 		return true;
@@ -476,9 +320,9 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		socket.send(JSON.stringify({ type: "keydown", dir: "equip", pressed: true, item: recipe.name }));
 	}
 
-	function finishItemDrag(event, id) {
-		if (!moveItemDrag(event, id)) return false;
-		const { source, target, active, startX, startY, time, x, y } = drag;
+	function finishItemDrag(event) {
+		if (!moveItemDrag(event)) return false;
+		const { source, target, active, startX, startY, x, y } = drag;
 		drag = null;
 		if (!inInventory) return true;
 		const item = source.stack.itemName;
@@ -521,9 +365,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		} else if (source !== target) {
 			[source.stack, target.stack] = [target.stack, source.stack];
 		} else if (!active) {
-			const drop = id === "mouse"
-				? !isMobile && startX >= source.x + 52 && startY < source.y + 28
-				: Date.now() - time > 500;
+			const drop = startX >= source.x + 52 && startY < source.y + 28;
 			if (!drop && recipe) {
 				equipItem(recipe, source);
 				return true;
@@ -540,12 +382,12 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 	}
 
 	canvas.addEventListener("mousemove", event => {
-		if (inInventory || crafting) hover = itemPointer(event);
+		hover = itemPointer(event);
 	});
 	canvas.addEventListener("mouseleave", () => { hover = null; });
-	window.addEventListener("mousemove", event => moveItemDrag(event, "mouse"));
+	window.addEventListener("mousemove", event => moveItemDrag(event));
 	window.addEventListener("mouseup", event => {
-		if (event.button === 0) finishItemDrag(event, "mouse");
+		if (event.button === 0) finishItemDrag(event);
 	});
 	window.addEventListener("blur", () => {
 		drag = null;
@@ -555,17 +397,6 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 	window.addEventListener("focus", () => {
 		if (isTyping) publishTyping(true);
 	});
-	canvas.addEventListener("touchcancel", event => {
-		for (const touch of event.changedTouches) {
-			hotbarTouches.delete(touch.identifier);
-			if (crafting?.swipe?.id === touch.identifier) crafting.swipe = null;
-			if (drag?.id === touch.identifier) drag = null;
-			activeTouches.delete(touch.identifier);
-			touchStartTimes.delete(touch.identifier);
-			touchStartPositions.delete(touch.identifier);
-		}
-	});
-
 	// Load minimap image
 	const minimapImage = new Image();
 	minimapImage.src = "../assets/HUD/map.png";
@@ -617,6 +448,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 			const itemName = armour[slot.layer];
 			slot.stack = itemName ? { itemName, itemAmount: 1 } : null;
 		}
+		if (guest) return;
 		try {
 			localStorage.setItem(armourKey, JSON.stringify(armour));
 		} catch {
@@ -747,6 +579,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 			if (msg.woodenSword) equipmentRecipes.push(msg.woodenSword);
 			tooltips = [...equipmentRecipes, ...itemRecipes, ...potionRecipes];
 			shopCurrency = msg.shopCurrency;
+			chatLimit = msg.chatLimit ?? chatLimit;
 			attackCooldown = msg.attackCooldown ?? attackCooldown;
 			if (msg.serverTime !== undefined) serverTimeOffset = msg.serverTime - Date.now();
 			if (msg.player) {
@@ -782,6 +615,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		} else if ("chatMessage" === msg.type) { //Global chat message
 			// Add chat message to global chat from any player
 			globalChatMessages.push({
+				playerID: msg.playerID,
 				username: msg.username,
 				text: msg.message,
 				timestamp: msg.timestamp || Date.now()
@@ -821,7 +655,6 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 
 				if (msg.health !== undefined) player.health = Number(msg.health);
 				if (msg.maxHealth !== undefined) player.maxHealth = msg.maxHealth;
-				if (msg.baseMaxHealth !== undefined) player.baseMaxHealth = msg.baseMaxHealth;
 				if (msg.armour) applyArmour(player, msg.armour);
 				if (msg.activeSlot) player.activeSlot = msg.activeSlot;
 				if (msg.mapX !== undefined) player.mapX = Number(msg.mapX);
@@ -832,9 +665,6 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 				if (msg.targetX !== undefined) player.targetX = Number(msg.targetX);
 				if (msg.targetY !== undefined) player.targetY = Number(msg.targetY);
 				if (msg.username !== undefined) player.username = msg.username;
-				if (msg.level !== undefined) player.level = msg.level;
-				if (msg.speed !== undefined) player.speed = msg.speed;
-				if (msg.damage !== undefined) player.damage = msg.damage;
 				if (msg.hit) player.lastHitTime = performance.now();
 				if (msg.knockbackFacing !== undefined) player.knockbackFacing = msg.knockbackFacing;
 				if (msg.equipment) Object.assign(player.equipment, msg.equipment);
@@ -862,12 +692,13 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 					// Add new messages to global chat
 					for (const message of msg.messages) {
 						const existingMessage = globalChatMessages.find(m =>
-							m.username === player.username &&
+							m.playerID === msg.id &&
 							m.text === message.text &&
 							m.timestamp === message.timestamp
 						);
 						if (!existingMessage) {
 							globalChatMessages.push({
+								playerID: msg.id,
 								username: player.username,
 								text: message.text,
 								timestamp: message.timestamp || Date.now()
@@ -936,7 +767,6 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 						health: msg.health,
 						maxHealth: msg.maxHealth,
 						name: msg.name,
-						level: msg.level,
 						direction: msg.direction || "down",
 						knockedBack: msg.knockedBack,
 						action: msg.action || "idle",
@@ -953,7 +783,6 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 					if (msg.health !== undefined) enemy.health = msg.health;
 					if (msg.maxHealth !== undefined) enemy.maxHealth = msg.maxHealth;
 					if (msg.name !== undefined) enemy.name = msg.name;
-					if (msg.level !== undefined) enemy.level = msg.level;
 					if (msg.knockedBack !== undefined) enemy.knockedBack = msg.knockedBack;
 					updateEnemyAction(enemy, msg);
 				}
@@ -1046,6 +875,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 			crafting = null;
 			inInventory = false; // Close player inventory when sell inventory opens
 			inSellInventory = true;
+			sellPrices = msg.prices ?? {};
 			// Store current player position when sell inventory opens
 			if (players[playerId]) {
 				shopPosition = { mapX: players[playerId].mapX, mapY: players[playerId].mapY };
@@ -1079,12 +909,12 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 
 	let isTyping = false;
 	let inputString = "";
+	let chatLimit = 120;
 
 	function setTyping(active) {
 		if (isTyping === active) return;
 		isTyping = active;
 		if (active) chatBoxVisible = true;
-		mobileKeyboardVisible = active && isMobile;
 		inputString = "";
 		publishTyping(active);
 	}
@@ -1109,17 +939,6 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		inSellInventory = false;
 		shopPosition = null;
 	}
-
-	// Detect if on mobile device (force mobile for testing or use device detection)
-	const isMobile = window.innerWidth <= 768 || // Mobile screen size
-	                 /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
-	                 ('ontouchstart' in window) ||
-	                 (navigator.maxTouchPoints > 0);
-
-	// Mobile chat input handling
-	let chatBoxBounds = null; // Store chat box position for touch detection
-	let mobileKeyboardVisible = false; // Track on-screen keyboard visibility
-	let mobileKeyboardData = null; // Store keyboard key positions
 
 	window.addEventListener("keydown", (e) => {
 		if (customiser.open) return;
@@ -1152,7 +971,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 				sendChat();
 			} else if (e.key === "Escape") {
 				setTyping(false);
-			} else if (1 === e.key.length) {
+			} else if (e.key.length === 1 && inputString.length < chatLimit) {
 				inputString += e.key;
 			} else if ("Backspace" === e.key) {
 				inputString = inputString.slice(0, -1);
@@ -1380,6 +1199,8 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 
 		ctx.save();
 		applyCameraZoom(currentPlayer, CAMERA_ZOOM);
+		const worldTime = getWorldTime(Date.now() + serverTimeOffset);
+		prepareWorldLighting(worldTime);
 
 		drawMap(currentPlayer, currentTime, players);
 
@@ -1463,7 +1284,6 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 			drawPlayer(currentPlayer, true, currentPlayer, sprite);
 		}
 
-		const worldTime = getWorldTime(Date.now() + serverTimeOffset);
 		drawWorldLighting(worldTime);
 		drawDamageNumbers(damageNumbers, currentPlayer);
 		drawPlayerNames();
@@ -1484,13 +1304,12 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		if (crafting && (Math.abs(currentPlayer.mapX - crafting.x) > 1 || Math.abs(currentPlayer.mapY - crafting.y) > 1)) {
 			crafting = null;
 		}
-		if (!crafting && !inInventory) hover = null;
 		if (crafting) crafting.buttons = drawCrafting(crafting, inventory, hover);
 		if (!inInventory) drag = null;
 		if (inInventory) {
 			drawInventory(inventory, "Inventory", slots, drag, gear);
 		} else if (inSellInventory) {
-			drawInventory(inventory, "Sell Items", slots, drag, gear, shopCurrency);
+			drawInventory(inventory, "Sell Items", slots, drag, gear, shopCurrency, sellPrices);
 		}
 
 		drawHUD(currentPlayer);
@@ -1498,183 +1317,23 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		customiser.checkDistance();
 		if (showHotbar()) drawHotbar(hotbar, currentPlayer.activeSlot);
 		const menuOpen = customiser.open || crafting || inInventory || inSellInventory || inPauseMenu;
-		if (currentPlayer.interactionPrompt && !menuOpen && !isTyping && !mobileKeyboardVisible) {
-			drawInteractionPrompt(currentPlayer.interactionPrompt, isMobile);
+		if (currentPlayer.interactionPrompt && !menuOpen && !isTyping) {
+			drawInteractionPrompt(currentPlayer.interactionPrompt);
 		}
 
 		// Draw chat box or toggle button
 		let chatCloseButton = null;
 		let chatToggleButton = null;
-		let mobileChatBox = null;
-		if (isMobile) {
-			// Always show mobile chat box
-			mobileChatBox = drawMobileChatBox(globalChatMessages, isTyping, inputString);
-			chatBoxBounds = mobileChatBox; // Store for touch detection
-
-			// Draw on-screen keyboard if visible
-			if (mobileKeyboardVisible) {
-				mobileKeyboardData = drawMobileKeyboard(true);
-			}
+		if (chatBoxVisible) {
+			chatCloseButton = drawChatBox(globalChatMessages, isTyping, inputString, chatLimit);
 		} else {
-			// Desktop: toggle between chat and button
-			if (chatBoxVisible) {
-				chatCloseButton = drawChatBox(globalChatMessages, isTyping, inputString);
-			} else {
-				chatToggleButton = drawChatToggleButton();
-			}
+			chatToggleButton = drawChatToggleButton();
 		}
 
-		// Draw pickup notifications
-		drawPickupNotifications(pickupNotifications)
-
-		// Draw and handle mobile controls
-		if (isMobile && playerId && players[playerId]) {
-			const buttonSize = 80;
-			const buttonGap = 15;
-			const edgeMargin = 20;
-
-			// Movement buttons (bottom left)
-			const upButton = { x: edgeMargin + buttonSize + buttonGap, y: canvas.height - edgeMargin - buttonSize * 2 - buttonGap };
-			const downButton = { x: edgeMargin + buttonSize + buttonGap, y: canvas.height - edgeMargin - buttonSize };
-			const leftButton = { x: edgeMargin, y: canvas.height - edgeMargin - buttonSize };
-			const rightButton = { x: edgeMargin + (buttonSize + buttonGap) * 2, y: canvas.height - edgeMargin - buttonSize };
-
-			// Action buttons (bottom right)
-			const attackButton = { x: canvas.width - edgeMargin - buttonSize * 2 - buttonGap, y: canvas.height - edgeMargin - buttonSize };
-			const interactButton = { x: canvas.width - edgeMargin - buttonSize, y: canvas.height - edgeMargin - buttonSize };
-
-			// Inventory button (top left, below HUD which is ~120px tall)
-			const inventoryButton = { x: edgeMargin, y: 117 };
-
-			const mobileButtons = {
-				up: { ...upButton, width: buttonSize, height: buttonSize, key: "up", direction: "up", action: "walk" },
-				down: { ...downButton, width: buttonSize, height: buttonSize, key: "down", direction: "down", action: "walk" },
-				left: { ...leftButton, width: buttonSize, height: buttonSize, key: "left", direction: "left", action: "walk" },
-				right: { ...rightButton, width: buttonSize, height: buttonSize, key: "right", direction: "right", action: "walk" },
-				attack: { ...attackButton, width: buttonSize, height: buttonSize, key: "attack", direction: "current", action: "attack" },
-				interact: { ...interactButton, width: buttonSize, height: buttonSize, key: "interact", direction: "current", action: "idle" },
-				inventory: { ...inventoryButton, width: buttonSize, height: buttonSize, key: "inventory", direction: "current", action: "idle" }
-			};
-
-			// Check which buttons are being touched (skip if keyboard is visible)
-			const touchedButtons = new Set();
-			let touchingAnyButton = false;
-			if (!mobileKeyboardVisible) {
-				for (const [touchId, touchPos] of activeTouches) {
-					for (const [btnName, btn] of Object.entries(mobileButtons)) {
-						if (touchPos.x >= btn.x && touchPos.x <= btn.x + btn.width &&
-						    touchPos.y >= btn.y && touchPos.y <= btn.y + btn.height) {
-							touchedButtons.add(btnName);
-							touchingAnyButton = true;
-						}
-					}
-				}
-			}
-
-			// If not touching any mobile button, allow UI clicks (but not continuously)
-			// Only set mouseLeftClicked once when touch first starts, not every frame
-			if (!touchingAnyButton && activeTouches.size > 0 && !lastTouchWasButton) {
-				// Don't set mouseLeftClicked here - let touchend handle it
-			} else if (touchingAnyButton) {
-				// Touching a mobile button, don't trigger UI clicks
-				lastTouchWasButton = true;
-			}
-
-			// Process button touches
-			const player = players[playerId];
-			for (const [btnName, btn] of Object.entries(mobileButtons)) {
-				const isTouched = touchedButtons.has(btnName);
-				const wasHeld = keysHeld[btn.key];
-
-				if (isTouched && !wasHeld) {
-					// Button just pressed
-					keysHeld[btn.key] = true;
-
-					if (btn.key === "interact" && crafting) {
-						crafting = null;
-						continue;
-					}
-					if (btn.key !== "inventory" && inSellInventory) {
-						closeShop();
-						if (btn.key === "interact") continue;
-					}
-
-					// Handle inventory button specially (don't send to server)
-					if (btn.key === "inventory") {
-						crafting = null;
-						inInventory = !inInventory;
-					} else {
-						socket.send(JSON.stringify({
-							type: "keydown",
-							dir: btn.key,
-							pressed: true,
-							playerID: userId
-						}));
-
-						if (btn.key === "attack") {
-							if (!player.attackEndTime || Date.now() >= player.attackEndTime) {
-								player.action = "attack";
-								player.frameIndex = 0;
-								player.frameTimer = 0;
-								player.attackEndTime = Date.now() + attackCooldown;
-							}
-						} else if (btn.key !== "interact") {
-							if (player.action !== "attack") player.action = btn.action;
-							if (btn.direction !== "current") {
-								player.direction = btn.direction;
-							}
-						}
-					}
-				} else if (!isTouched && wasHeld) {
-					// Button just released
-					keysHeld[btn.key] = false;
-
-					// Don't send server message for inventory button
-					if (btn.key !== "inventory") {
-						socket.send(JSON.stringify({
-							type: "keydown",
-							dir: btn.key,
-							pressed: false,
-							playerID: userId
-						}));
-
-						if (btn.key !== "attack" && btn.key !== "interact" && player.action !== "attack") {
-							// Update player action based on remaining held keys
-							if (!keysHeld.up && !keysHeld.down && !keysHeld.left && !keysHeld.right) {
-								player.action = "idle";
-							}
-						}
-					}
-				}
-			}
-
-			// Draw mobile buttons (hide controls/attack/interact when keyboard is visible)
-			function drawMobileButton(btn, label, name, style = "normal") {
-				const pressed = touchedButtons.has(name) || (name === "inventory" && inInventory);
-				ctx.save();
-				ctx.globalAlpha = pressed ? 1 : 0.84;
-				drawButton(btn.x, btn.y, buttonSize, buttonSize, pressed ? "active" : style);
-				ctx.fillStyle = "#fff2d7";
-				setGameFont(24);
-				ctx.textAlign = "center";
-				ctx.textBaseline = "middle";
-				drawGameText(label, btn.x + buttonSize / 2, btn.y + buttonSize / 2);
-				ctx.restore();
-			}
-
-			if (!mobileKeyboardVisible) {
-				drawMobileButton(upButton, "↑", "up");
-				drawMobileButton(downButton, "↓", "down");
-				drawMobileButton(leftButton, "←", "left");
-				drawMobileButton(rightButton, "→", "right");
-				drawMobileButton(attackButton, "⚔", "attack", "close");
-				drawMobileButton(interactButton, "F", "interact", "craft");
-			}
-			drawMobileButton(inventoryButton, "E", "inventory");
-		}
+		drawPickupNotifications(pickupNotifications);
 
 		// Draw minimap
-		const minimapButtons = drawMinimap(currentPlayer, minimapImage, minimapVisible, isMobile, worldTime);
+		const minimapButtons = drawMinimap(currentPlayer, minimapImage, minimapVisible, worldTime);
 
 		if (inPauseMenu) {
 			pauseButtons = drawPauseMenu(currentPlayer, minimapImage, worldTime, loggingOut);
@@ -1728,8 +1387,8 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 				}
 			}
 
-			//Handle shop/sell inventory clicks - Desktop only
-			if (!isMobile && mouseLeftClicked && inSellInventory) {
+			//Sell items
+			if (mouseLeftClicked && inSellInventory) {
 				for (const item in inventory) {
 					const currentItem = inventory[item];
 					if (item === shopCurrency || !currentItem.itemAmount) continue;
@@ -1749,8 +1408,8 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 				mouseLeftClicked = false;
 			}
 
-			//Handle left-click to attack (desktop only) - only when NOT interacting with any GUI
-			if (!isMobile && mouseLeftClicked && !isTyping &&
+			//Attack outside menus
+			if (mouseLeftClicked && !isTyping &&
 				!crafting && !inInventory && !inSellInventory &&
 				playerId && players[playerId]) {
 
@@ -1786,8 +1445,8 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 			mouseLeftClicked = false;
 		}
 
-		//Draw delete X on all inventory items (desktop only - mobile uses hold to drop)
-		if (!isMobile && inInventory && !inSellInventory) {
+		//Draw inventory drop buttons
+		if (inInventory && !inSellInventory) {
 			const deleteButtonSize = 28;
 
 			for (const slot of slots) {
@@ -1802,10 +1461,21 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 			}
 		}
 
-		if (inInventory && hover && !drag) {
-			const name = hover.target?.stack?.itemName;
-			const entry = tooltips.find(recipe => recipe.name === name);
-			if (entry) drawItemTooltip(entry, hover);
+		if (hover && !drag && !crafting) {
+			let name;
+			if (inInventory) name = hover.target?.stack?.itemName;
+			else if (showHotbar()) name = hotbarCell(hover)?.slot?.stack?.itemName;
+			else if (inSellInventory) {
+				const item = Object.values(inventory).find(entry =>
+					entry.itemAmount > 0 && entry.itemName !== shopCurrency &&
+					hover.x >= entry.xPosition && hover.x < entry.xPosition + 80 &&
+					hover.y >= entry.yPosition && hover.y < entry.yPosition + 80);
+				name = item?.itemName;
+			}
+			if (name) {
+				const entry = tooltips.find(recipe => recipe.name === name);
+				drawItemTooltip(entry ?? { name, consumable: consumables.has(name), currency: name === shopCurrency }, hover, currentPlayer);
+			}
 		}
 		if (inInventory && drag?.active) drawDraggedItem(drag.source.stack, drag);
 		requestAnimationFrame(draw);

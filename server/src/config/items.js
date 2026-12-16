@@ -1,34 +1,34 @@
 import { axes, equipmentRecipes, toolRecipes, woodenPickaxe, woodenSword } from "./armour.js";
 
 export const itemRecipes = [
-    { name: "Bone Dust", recipe: { Bone: 1 } },
-    { name: "Binding", recipe: { Wood: 2, "Healing Herb": 1 } },
-    { name: "Sword Grip", recipe: { Wood: 3, Binding: 1 } },
-    { name: "Armour Padding", recipe: { Binding: 1, "Bone Dust": 1 } },
-    { name: "Spirit Crystal", recipe: { "Spirit Essence": 2, "Frost Bloom": 1, "Slime Gel": 1 } },
-    { name: "Mushroom Stew", healthRestore: 32, recipe: { "Red Mushroom": 2, Apple: 1 } },
-    { name: "Desert Rations", healthRestore: 55, recipe: { Dates: 1, "Sand Mushroom": 1, "Cactus Fruit": 1 } },
-    { name: "Frostberry Pie", healthRestore: 95, recipe: { Frostberry: 1, "Glacier Cap": 1, "Maple Sap": 1 } }
+    { name: "Bone Dust", recipe: { Bone: 1, Gold: 1 } },
+    { name: "Binding", recipe: { Wood: 2, "Healing Herb": 1, Gold: 2 } },
+    { name: "Sword Grip", recipe: { Wood: 3, Binding: 1, Gold: 3 } },
+    { name: "Armour Padding", recipe: { Binding: 1, "Bone Dust": 1, Gold: 3 } },
+    { name: "Spirit Crystal", recipe: { "Spirit Essence": 2, "Frost Bloom": 1, "Slime Gel": 1, Gold: 10 } },
+    { name: "Mushroom Stew", healthRestore: 32, recipe: { "Red Mushroom": 2, Apple: 1, Gold: 2 } },
+    { name: "Desert Rations", healthRestore: 55, recipe: { Dates: 1, "Sand Mushroom": 1, "Cactus Fruit": 1, Gold: 4 } },
+    { name: "Frostberry Pie", healthRestore: 95, recipe: { Frostberry: 1, "Glacier Cap": 1, "Maple Sap": 1, Gold: 8 } }
 ];
 
 export const potionRecipes = [
-    { name: "Small Health Potion", recipe: { "Healing Herb": 2, "Bone Dust": 1 } },
-    { name: "Medium Health Potion", recipe: { "Sun Petal": 2, "Ember Gel": 2 } },
-    { name: "Large Health Potion", recipe: { "Meadow Nectar": 2, "Slime Gel": 1, "Frost Bloom": 1, "Spirit Essence": 1 } },
-    { name: "Strength Potion", effect: "strength", description: "+3 damage for 60s", recipe: { "Bone Dust": 2, "Ember Gel": 1, "Sun Petal": 1 } },
-    { name: "Swiftness Potion", effect: "swiftness", description: "+20% speed for 60s", recipe: { "Birch Sap": 1, Chanterelle: 1, "Meadow Nectar": 1 } },
-    { name: "Guard Potion", effect: "guard", description: "-2 damage taken for 60s", recipe: { "Spirit Crystal": 1, "Bone Dust": 2 } }
+    { name: "Small Health Potion", recipe: { "Healing Herb": 2, "Bone Dust": 1, Gold: 3 } },
+    { name: "Medium Health Potion", recipe: { "Sun Petal": 2, "Ember Gel": 2, Gold: 6 } },
+    { name: "Large Health Potion", recipe: { "Meadow Nectar": 2, "Slime Gel": 1, "Frost Bloom": 1, "Spirit Essence": 1, Gold: 12 } },
+    { name: "Strength Potion", effect: "strength", description: "+3 damage for 60s", recipe: { "Bone Dust": 2, "Ember Gel": 1, "Sun Petal": 1, Gold: 8 } },
+    { name: "Swiftness Potion", effect: "swiftness", description: "+20% speed for 60s", recipe: { "Birch Sap": 1, Chanterelle: 1, "Meadow Nectar": 1, Gold: 8 } },
+    { name: "Guard Potion", effect: "guard", description: "-2 damage taken for 60s", recipe: { "Spirit Crystal": 1, "Bone Dust": 2, Gold: 10 } }
 ];
 
-function ingot(metal) {
-    return { name: metal + " Ingot", recipe: { [metal + " Ore"]: 2, Coal: 1 } };
+function ingot(metal, fee) {
+    return { name: metal + " Ingot", recipe: { [metal + " Ore"]: 2, Coal: 1, Gold: fee } };
 }
 
 export const smeltingRecipes = {
-    Forest: [ingot("Copper"), ingot("Tin")],
-    Desert: [ingot("Iron"), ingot("Silver")],
-    Plains: [ingot("Cobalt"), ingot("Platinum")],
-    Snow: [ingot("Titanium"), ingot("Mithril")]
+    Forest: [ingot("Copper", 1), ingot("Tin", 2)],
+    Desert: [ingot("Iron", 3), ingot("Silver", 4)],
+    Plains: [ingot("Cobalt", 5), ingot("Platinum", 6)],
+    Snow: [ingot("Titanium", 8), ingot("Mithril", 10)]
 };
 
 export const items = {
@@ -101,6 +101,7 @@ for (const product of products) {
     }
     let value = 0;
     for (const [material, amount] of Object.entries(product.recipe)) {
+        if (material === "Gold") continue;
         value += getItemValue(material) * amount;
     }
     items[product.name] = {

@@ -6,8 +6,8 @@ export const tileSources = {
 	3: "../assets/map/Forest/center.png",
 	4: "../assets/map/Snow/center.png",
 
-	99: "../assets/map/Forest/center.png",
 	98: "../assets/map/Forest/center.png",
+	99: "../assets/map/Forest/center.png",
 
 	//Tile edges and corners
 	100: "../assets/map/Sand/t-flat.png",
@@ -264,7 +264,10 @@ export const objectImages = {
 	"Winter Maple": "../assets/biomes/snow/trees/snow-tree-5.png",
 
 	"Sell Shop": "../assets/map/Shops/sell-shop.png",
-	"Potion Shop": "../assets/map/Shops/potion-shop.png"
+	"Potion Shop": "../assets/map/Shops/potion-shop.png",
+	"Crafting Station": "../assets/map/Shops/crafting-station.png",
+	"Customisation Station": "../assets/map/Shops/customisation-station.png",
+	"Smelting Station": "../assets/map/Shops/smelting-station.png"
 }
 
 export const playerImages = {
@@ -320,8 +323,8 @@ export const equipmentSlots = [
 ];
 
 export const itemImages = {
-	"Wooden Sword": "../assets/items/placeholders/sword.png",
-	"Wooden Pickaxe": "../assets/items/placeholders/tool.png",
+	"Wooden Sword": "../assets/items/weapons/wooden-sword.png",
+	"Wooden Pickaxe": "../assets/items/tools/wooden-pickaxe.png",
 	"Bone Sword": "../assets/items/weapons/bone-sword.png",
 	"Bone": "../assets/items/ingredients/bone.png",
 	"Binding": "../assets/items/ingredients/binding.png",

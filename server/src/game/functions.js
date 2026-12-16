@@ -188,9 +188,9 @@ export function movePlayer(player, dx, dy, map, occupiedTiles, isEnemy = false) 
     const radiusY = player.inBoat ? 21 : halfHeight;
 
     function blocked(x, y) {
-        if (isEnemy && x === 1009 && y >= 1299 && y <= 1301) return true;
         if (player.inBoat) return boatCellBlocked(map, x, y);
         const tile = map[y]?.[x];
+        if (isEnemy && x === 1009 && y >= 1299 && y <= 1301) return true;
         if (!config.PASSABLE_TILES.includes(tile)) return true;
         return occupiedTiles.has(y * map[0].length + x);
     }
@@ -253,17 +253,14 @@ export function broadcastToNearby(entity, data, wss, players, exclude) {
 }
 
 export async function saveProgress(player, supabase) {
+	if (player.dbID === null) return;
 	const { error } = await supabase
 		.from("Characters")
 		.update({
-			level: player.level,
 			health: Math.floor(player.health),
 			mapX: player.mapX,
 			mapY: player.mapY,
-			inBoat: player.inBoat,
-			maxHealth: player.baseMaxHealth,
-			damage: player.damage,
-			speed: player.speed
+			inBoat: player.inBoat
 		})
 		.eq("id", player.dbID)
 		.select();
@@ -299,6 +296,8 @@ export function stackAmount(total, index, name) {
 const itemWrites = new Map();
 
 function changeItem(name, playerID, supabase, delta) {
+	//Guest inventories exist only in memory
+	if (playerID === null) return true;
 	const key = playerID + "-" + name;
 	const previous = itemWrites.get(key) ?? Promise.resolve();
 	const pending = previous.then(async () => {
@@ -354,11 +353,12 @@ export function attackStats(player, now) {
 	const gear = equippableItems.find(entry => entry.name === name);
 	const pickaxe = Boolean(gear?.pickaxe);
 	const bonus = player.effects.strength > now ? 3 : 0;
-	const damage = player.damage + (gear?.damage ?? 0) + bonus;
+	const damage = config.PLAYER_BASE_DAMAGE + (gear?.damage ?? 0) + bonus;
 	return {
 		pickaxe,
 		damage: Math.ceil(pickaxe ? damage / 2 : damage),
-		objectDamage: pickaxe ? gear.miningPower : 3
+		dropChance: pickaxe ? gear.dropChance : undefined,
+		objectDamage: pickaxe ? gear.miningPower : 0
 	};
 }
 
@@ -386,7 +386,12 @@ export function changeArmour(player, name, equip) {
 	if (current) player.inventory[current].itemAmount++;
 	player.armour[recipe.slot] = equip ? name : null;
 	const worn = equipmentRecipes.filter(entry => player.armour[entry.slot] === entry.name);
-	player.maxHealth = player.baseMaxHealth + worn.reduce((sum, entry) => sum + (entry.maxHealth ?? 0), 0);
+	player.maxHealth = config.PLAYER_BASE_HEALTH;
+	player.armourSpeedPercent = 0;
+	for (const piece of worn) {
+		player.maxHealth += piece.maxHealth ?? 0;
+		player.armourSpeedPercent += piece.speedPercent ?? 0;
+	}
 	if (required) player.activeSlot = recipe.slot;
 	player.health = Math.min(player.health, player.maxHealth);
 	player.healthChanged = true;
@@ -508,35 +513,40 @@ export function spawnEnemy(enemies, PASSABLE_TILES, MAP, enemyID, TILE_SIZE, bio
 		attackInterval: enemyStats.attackInterval,
 		nextAttackTime: 0,
 		knockbackDistance: enemyStats.knockbackDistance,
-		speed: enemyStats.speed,
-		level: enemyStats.level
+		speed: enemyStats.speed
 	};
 
 	return enemyID;
 }
 
-export function rollObjectDrops(object, oldHealth, stats) {
+export function rollObjectDrops(object, oldHealth, stats, dropChance) {
     const { dropRolls, possibleDrops } = stats;
     const before = Math.floor((object.maxHealth - oldHealth) * dropRolls / object.maxHealth);
     const after = Math.floor((object.maxHealth - object.health) * dropRolls / object.maxHealth);
-    const rewards = [];
-    for (let roll = before; roll < after; roll++) {
-        for (const drop of possibleDrops) {
-            if (Math.random() * 100 < drop.chance) rewards.push(drop);
-        }
+    if (Math.random() * 100 >= dropChance) return [];
+
+    //Use the object drop chances as weights for one stack
+    let totalWeight = 0;
+    for (const drop of possibleDrops) totalWeight += drop.chance;
+
+    let roll = Math.random() * totalWeight;
+    const quantity = Math.max(1, after - before);
+    for (const drop of possibleDrops) {
+        roll -= drop.chance;
+        if (roll < 0) return [{ ...drop, quantity }];
     }
-    return rewards;
+    return [];
 }
 
 export function getAttackObject(player, map, pickaxe) {
+    if (!pickaxe) return null;
     const reach = size * 1.2;
     const width = map[0].length;
     let target = null;
     for (let y = player.mapY - 1; y <= player.mapY + 1; y++) {
         for (let x = player.mapX - 1; x <= player.mapX + 1; x++) {
             const object = objectsByTile.get(y * width + x);
-            if (!object || object.health <= 0) continue;
-            if (object.location.includes("_ROCK_") !== pickaxe) continue;
+            if (!object || !object.health || object.health < 0) continue;
             if (Math.abs(player.pixelX - object.pixelX) >= reach) continue;
             if (Math.abs(player.pixelY - object.pixelY) >= reach) continue;
             if (!target || object.id < target.id) target = object;
