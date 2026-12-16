@@ -683,6 +683,34 @@ function getHeadSheet() {
 const equipmentLayers = ["trousers", "boots", "top", "head", "hair", "weapon"];
 const northEquipmentLayers = ["trousers", "boots", "top", "weapon", "head", "hair"];
 
+//Hand position and tool angle for each swing frame
+const toolPoses = {
+    attack: [
+        [[26, 40, 180], [24, 36, 195], [25, 31, -105], [38, 37, 105], [44, 36, 45], [44, 32, 0], [38, 38, 75], [32, 42, 90]],
+        [[32, 38, 195], [28, 34, -105], [30, 28, -75], [24, 38, 180], [18, 32, 225], [20, 30, -90], [24, 36, -105], [26, 38, 195]],
+        [[30, 38, 90], [26, 36, 195], [21, 32, -105], [37, 37, 105], [46, 32, 45], [44, 30, 0], [40, 36, 15], [38, 40, 75]],
+        [[38, 38, 90], [38, 36, 15], [37, 37, 75], [32, 28, -75], [20, 34, -135], [22, 36, 180], [26, 32, -105], [32, 26, -90]],
+    ],
+    walk_attack: [
+        [[24, 36, 195], [38, 37, 105], [44, 36, 45], [44, 32, 0], [38, 38, 75], [32, 42, 90]],
+        [[30, 28, -75], [24, 38, 180], [18, 32, 225], [20, 30, -90], [24, 36, -105], [28, 38, 195]],
+        [[24, 33, -105], [37, 37, 105], [46, 32, 45], [44, 30, 0], [40, 36, 15], [26, 36, 195]],
+        [[37, 37, 75], [32, 26, -75], [20, 34, -135], [22, 36, 180], [26, 32, -105], [32, 26, -90]],
+    ]
+};
+
+function drawTool(player, row, x, y, target) {
+    const pose = toolPoses[player.action]?.[row]?.[player.frameIndex];
+    const icon = itemImages[player.armour?.tool];
+    if (!pose || !icon?.naturalWidth) return;
+    const [handX, handY, degrees] = pose;
+    target.save();
+    target.translate(x + handX, y + handY);
+    target.rotate(degrees * Math.PI / 180);
+    target.drawImage(icon, -3, -9, 12, 12);
+    target.restore();
+}
+
 function drawEquipment(player, sourceX, sourceY, screenX, screenY, target = ctx) {
     const row = sourceY / tileSize;
     const offset = headOffsets[player.action]?.[row]?.[player.frameIndex];
@@ -703,6 +731,11 @@ function drawEquipment(player, sourceX, sourceY, screenX, screenY, target = ctx)
             if (hair) drawCombatSprite(player, hair, 0, sourceY, tileSize, headX, headY, target);
             continue;
         }
+        if (slot === "weapon" && player.activeSlot === "tool") {
+            drawTool(player, row, screenX, screenY, target);
+            continue;
+        }
+        if (slot === "weapon" && !player.armour?.weapon) continue;
         const style = player.equipmentStyles?.[slot];
         const path = armourLayers[slot] && style ? armourLayers[slot] : player.equipment?.[slot];
         if (!path) continue;
@@ -948,6 +981,65 @@ export function isNearby(coord1, coord2) {
 	return dx + dy <= 50;
 }
 
+function drawGearIcon(slot, x, y, dragging = false) {
+    const empty = !slot.stack || dragging;
+    const icon = empty ? slotImages[slot.placeholder] : itemImages[slot.stack.itemName];
+    if (icon?.naturalWidth) {
+        ctx.save();
+        if (empty) ctx.globalAlpha *= 0.55;
+        ctx.drawImage(icon, x + 8, y + 8, 64, 64);
+        ctx.restore();
+    }
+}
+
+function drawItemStack(item, x, y) {
+    const itemSize = 80;
+    const img = itemImages[item.itemName];
+    if (img?.complete && img.naturalWidth) {
+        ctx.drawImage(img, x + 8, y + 8, itemSize - 16, itemSize - 16);
+    }
+
+    setGameFont(14);
+    const badgeWidth = Math.min(itemSize - 4, Math.max(26, ctx.measureText(item.itemAmount).width + 8));
+    ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
+    ctx.fillRect(x + itemSize - badgeWidth - 2, y + itemSize - 22, badgeWidth, 20);
+    ctx.fillStyle = "white";
+    ctx.textAlign = "right";
+    drawGameText(item.itemAmount, x + itemSize - 5, y + itemSize - 7, badgeWidth - 6);
+}
+
+const hotbarCount = 4;
+
+export function createHotbar(gear, slots) {
+    const width = 580;
+    const x = Math.round(halfCanvasWidth - width / 2);
+    const y = canvas.height - 124;
+    const equipment = gear.filter(slot => slot.layer === "weapon" || slot.layer === "tool");
+    const cells = [...equipment, ...slots.slice(0, hotbarCount)].map((slot, index) => ({
+        slot, x: x + 14 + index * 90 + (slot.equipped ? 0 : 22), y: y + 12
+    }));
+    return { x, y, width, height: 104, cells };
+}
+
+export function drawHotbar(bar, activeSlot) {
+    ctx.save();
+    ctx.textBaseline = "alphabetic";
+    drawPanel(bar.x, bar.y, bar.width, bar.height);
+    ctx.fillStyle = "#c28536";
+    ctx.fillRect(bar.x + 204, bar.y + 16, 2, 72);
+    for (const { slot, x, y } of bar.cells) {
+        const selected = slot.equipped && slot.stack && slot.layer === activeSlot;
+        drawSlot(x, y, slot.stack, selected, slot.equipped, !slot.equipped);
+        if (selected) {
+            ctx.fillStyle = "#ffe192";
+            ctx.fillRect(x + 22, y - 5, 36, 5);
+        }
+        if (slot.equipped) drawGearIcon(slot, x, y);
+        else if (slot.stack) drawItemStack(slot.stack, x, y);
+    }
+    ctx.restore();
+}
+
 function drawEquipmentSlots(x, y, equipmentSlots, drag) {
     ctx.save();
     ctx.textAlign = "left";
@@ -960,14 +1052,7 @@ function drawEquipmentSlots(x, y, equipmentSlots, drag) {
         slot.y = top;
         drawSlot(x, top, slot.stack, drag?.active && drag.target === slot, true);
         const dragging = drag?.active && drag.source === slot;
-        const empty = !slot.stack || dragging;
-        const icon = empty ? slotImages[slot.placeholder] : itemImages[slot.stack.itemName];
-        if (icon?.naturalWidth) {
-            ctx.save();
-            if (empty) ctx.globalAlpha *= 0.55;
-            ctx.drawImage(icon, x + 8, top + 8, 64, 64);
-            ctx.restore();
-        }
+        drawGearIcon(slot, x, top, dragging);
         ctx.fillStyle = "#ffe4a4";
         drawGameText(slot.label, x + 92, top + 40);
     }
@@ -978,6 +1063,9 @@ const panelWidth = 960;
 const panelHeight = 600;
 
 function itemStat(item) {
+    if (item.pickaxe) return item.miningPower + " mining damage";
+    if (item.slot === "weapon" && !item.damage) return "Base attack damage";
+    if (item.slot === "tool") return "Equip in the tool slot";
     if (item.maxHealth) return "+" + item.maxHealth + " Max Health";
     if (item.damage) return "+" + item.damage + " Damage";
     if (item.healthRestore) return "Restores " + item.healthRestore + " HP";
@@ -1201,21 +1289,10 @@ export function drawInventory(inventory, title = "Inventory", slots, drag, gear,
             slot.y = y;
         }
         const hovered = drag?.active && drag.target === slot;
-        drawSlot(x, y, item, hovered);
+        drawSlot(x, y, item, hovered, false, showEquipment && index < hotbarCount);
         if (!item || (drag?.active && drag.source === slot)) continue;
 
-        const img = itemImages[item.itemName];
-        if (img?.complete && img.naturalWidth) {
-            ctx.drawImage(img, x + 8, y + 8, itemSize - 16, itemSize - 16);
-        }
-
-        setGameFont(14);
-        const badgeWidth = Math.min(itemSize - 4, Math.max(26, ctx.measureText(item.itemAmount).width + 8));
-        ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
-        ctx.fillRect(x + itemSize - badgeWidth - 2, y + itemSize - 22, badgeWidth, 20);
-        ctx.fillStyle = "white";
-        ctx.textAlign = "right";
-        drawGameText(item.itemAmount, x + itemSize - 5, y + itemSize - 7, badgeWidth - 6);
+        drawItemStack(item, x, y);
         ctx.textAlign = "center";
         drawGameText(item.itemName, x + itemSize / 2, y + itemSize + 18, stepX - 5);
 

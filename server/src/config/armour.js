@@ -9,14 +9,14 @@ export const weaponRecipes = [
 ];
 
 const metals = [
-    { name: "Copper", hex: "#D97849", health: 14, damage: 2 },
-    { name: "Tin", hex: "#A2AAA4", health: 18, damage: 3 },
-    { name: "Iron", hex: "#867978", health: 22, damage: 4 },
-    { name: "Silver", hex: "#CADFF3", health: 26, damage: 5 },
-    { name: "Cobalt", hex: "#4262CE", health: 30, damage: 6 },
-    { name: "Platinum", hex: "#D8BFEA", health: 34, damage: 7 },
-    { name: "Titanium", hex: "#7585AE", health: 38, damage: 8 },
-    { name: "Mithril", hex: "#39D7BD", health: 42, damage: 9 }
+    { name: "Copper", hex: "#D97849", health: 14, damage: 2, miningPower: 4 },
+    { name: "Tin", hex: "#A2AAA4", health: 18, damage: 3, miningPower: 5 },
+    { name: "Iron", hex: "#867978", health: 22, damage: 4, miningPower: 6 },
+    { name: "Silver", hex: "#CADFF3", health: 26, damage: 5, miningPower: 8 },
+    { name: "Cobalt", hex: "#4262CE", health: 30, damage: 6, miningPower: 10 },
+    { name: "Platinum", hex: "#D8BFEA", health: 34, damage: 7, miningPower: 12 },
+    { name: "Titanium", hex: "#7585AE", health: 38, damage: 8, miningPower: 15 },
+    { name: "Mithril", hex: "#39D7BD", health: 42, damage: 9, miningPower: 18 }
 ];
 
 for (const { name, hex, health, damage } of metals) {
@@ -37,3 +37,19 @@ for (const { name, hex, health, damage } of metals) {
 }
 
 export const equipmentRecipes = [...armourRecipes, ...weaponRecipes];
+
+export const woodenSword = { name: "Wooden Sword", slot: "weapon", damage: 0, hex: "#C88A50" };
+export const woodenPickaxe = { name: "Wooden Pickaxe", slot: "tool", pickaxe: true, damage: 0, miningPower: 3 };
+export const tools = [woodenPickaxe];
+export const axes = [];
+for (const metal of metals) {
+    axes.push({ name: metal.name + " Axe" });
+    tools.push({
+        name: metal.name + " Pickaxe", slot: "tool", pickaxe: true,
+        damage: metal.damage, miningPower: metal.miningPower,
+        recipe: { [metal.name + " Ingot"]: 3, Wood: 5 }
+    });
+}
+
+export const toolRecipes = tools.filter(tool => tool.recipe);
+export const equippableItems = [woodenSword, ...equipmentRecipes, ...tools];

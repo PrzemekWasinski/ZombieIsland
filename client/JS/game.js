@@ -3,7 +3,7 @@ import { drawButton, drawClose } from "./ui.js";
 import { equipmentSlots, DEFAULT_EQUIPMENT, loadImages, sprites, playerImages } from "./images.js";
 import {
 	setGameFont, drawGameText, drawPauseMenu, drawItemTooltip, drawCrafting, recipeList, applyCameraZoom, drawDamageNumbers, drawMap, drawPlayer, drawPlayerNames, drawEnemy, drawDrop, drawObject, menuCloseButton, drawInventory, drawDraggedItem, isNearby,
-	drawInteractionPrompt, drawHUD, drawChatBox, drawPickupNotifications, drawChatToggleButton,
+	drawInteractionPrompt, drawHUD, createHotbar, drawHotbar, drawChatBox, drawPickupNotifications, drawChatToggleButton,
 	getWorldTime, drawWorldLighting, drawMinimap, drawMobileChatBox, drawMobileKeyboard, updatePlayerMotion
 } from "./functions.js"
 
@@ -56,6 +56,8 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		// Only handle left mouse button (button 0)
 		if (e.button === 0) {
 			if (inPauseMenu) return handlePauseClick(e);
+			const cell = hotbarAt(e);
+			if (cell) return useHotbar(cell);
 			mouseLeftX = (e.clientX - rect.left) * scaleX;
 			mouseLeftY = (e.clientY - rect.top) * scaleY;
 			const list = listAt(e);
@@ -94,6 +96,11 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		if (inPauseMenu) return handlePauseClick(e.changedTouches[0]);
 		for (let i = 0; i < e.changedTouches.length; i++) {
 			const touch = e.changedTouches[i];
+			const cell = hotbarAt(touch);
+			if (cell) {
+				hotbarTouches.set(touch.identifier, cell);
+				continue;
+			}
 			const list = listAt(touch);
 			if (list) {
 				if (!crafting.swipe) {
@@ -122,6 +129,12 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		e.preventDefault();
 		for (let i = 0; i < e.changedTouches.length; i++) {
 			const touch = e.changedTouches[i];
+			const cell = hotbarTouches.get(touch.identifier);
+			if (cell) {
+				hotbarTouches.delete(touch.identifier);
+				if (cell === hotbarAt(touch)) useHotbar(cell);
+				continue;
+			}
 			const swipe = crafting?.swipe;
 			if (swipe?.id === touch.identifier) {
 				crafting.swipe = null;
@@ -218,6 +231,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		e.preventDefault();
 		for (let i = 0; i < e.changedTouches.length; i++) {
 			const touch = e.changedTouches[i];
+			if (hotbarTouches.has(touch.identifier)) continue;
 			const swipe = crafting?.swipe;
 			if (swipe?.id === touch.identifier) {
 				const delta = swipe.y - itemPointer(touch).y;
@@ -252,6 +266,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 	});
 	let armourRecipes = [];
 	let weaponRecipes = [];
+	let toolRecipes = [];
 	let itemRecipes = [];
 	let potionRecipes = [];
 	let equipmentRecipes = [];
@@ -353,6 +368,36 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 	const STACK_SIZE = 99;
 	const slots = Array.from({ length: 32 }, () => ({ stack: null }));
 	let drag = null;
+	const hotbar = createHotbar(gear, slots);
+	const hotbarTouches = new Map();
+	let consumables = new Set();
+
+	function showHotbar() {
+		return players[playerId] && !customiser.open && !inPauseMenu && !inInventory &&
+			!inSellInventory && !crafting && !isTyping && !mobileKeyboardVisible;
+	}
+
+	function hotbarAt(event) {
+		if (!showHotbar()) return null;
+		const { x, y } = itemPointer(event);
+		if (x < hotbar.x || x >= hotbar.x + hotbar.width || y < hotbar.y || y >= hotbar.y + hotbar.height) return null;
+		//Keep clicks on the frame from triggering attacks
+		return hotbar.cells.find(cell => x >= cell.x && x < cell.x + 80 && y >= cell.y && y < cell.y + 80) ?? hotbar;
+	}
+
+	function useHotbar({ slot }) {
+		if (!slot?.stack || socket.readyState !== WebSocket.OPEN) return;
+		if (slot.equipped) {
+			socket.send(JSON.stringify({ type: "keydown", dir: "selectGear", pressed: true, slot: slot.layer }));
+			players[playerId].activeSlot = slot.layer;
+			return;
+		}
+		const item = slot.stack.itemName;
+		const tool = equipmentRecipes.find(entry => entry.pickaxe && entry.name === item);
+		if (tool) return equipItem(tool, slot);
+		if (!consumables.has(item)) return;
+		socket.send(JSON.stringify({ type: "keydown", dir: "consumeItem", pressed: true, playerID: userId, item }));
+	}
 
 	function updateInventory(next, dropped) {
 		inventory = next;
@@ -424,6 +469,13 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		return true;
 	}
 
+	function equipItem(recipe, source) {
+		const current = players[playerId].armour?.[recipe.slot];
+		if (current === recipe.name) return;
+		if (current && source.stack.itemAmount === 1) returnSlot = { item: current, slot: source };
+		socket.send(JSON.stringify({ type: "keydown", dir: "equip", pressed: true, item: recipe.name }));
+	}
+
 	function finishItemDrag(event, id) {
 		if (!moveItemDrag(event, id)) return false;
 		const { source, target, active, startX, startY, time, x, y } = drag;
@@ -431,6 +483,13 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		if (!inInventory) return true;
 		const item = source.stack.itemName;
 		const recipe = equipmentRecipes.find(entry => entry.name === item);
+		if (source.equipped && (source.layer === "weapon" || source.layer === "tool")) {
+			if (active && target?.stack && !target.equipped) {
+				const replacement = equipmentRecipes.find(entry => entry.name === target.stack.itemName);
+				if (replacement?.slot === source.layer) equipItem(replacement, target);
+			}
+			return true;
+		}
 		if (source.equipped) {
 			if ((!active && source === target) || (target && !target.equipped && !target.stack)) {
 				const total = inventory[item]?.itemAmount ?? 0;
@@ -442,7 +501,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		}
 		if (target?.equipped) {
 			if (recipe && target.layer === recipe.slot) {
-				socket.send(JSON.stringify({ type: "keydown", dir: "equip", pressed: true, item }));
+				equipItem(recipe, source);
 			}
 			return true;
 		}
@@ -465,9 +524,13 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 			const drop = id === "mouse"
 				? !isMobile && startX >= source.x + 52 && startY < source.y + 28
 				: Date.now() - time > 500;
+			if (!drop && recipe) {
+				equipItem(recipe, source);
+				return true;
+			}
 			socket.send(JSON.stringify({
 				type: "keydown",
-				dir: drop ? "deleteItem" : recipe ? "equip" : "consumeItem",
+				dir: drop ? "deleteItem" : "consumeItem",
 				pressed: true,
 				playerID: userId,
 				item: source.stack.itemName
@@ -494,6 +557,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 	});
 	canvas.addEventListener("touchcancel", event => {
 		for (const touch of event.changedTouches) {
+			hotbarTouches.delete(touch.identifier);
 			if (crafting?.swipe?.id === touch.identifier) crafting.swipe = null;
 			if (drag?.id === touch.identifier) drag = null;
 			activeTouches.delete(touch.identifier);
@@ -675,9 +739,12 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 			playerId = msg.id;
 			armourRecipes = msg.armourRecipes ?? [];
 			weaponRecipes = msg.weaponRecipes ?? [];
+			toolRecipes = (msg.tools ?? []).filter(tool => tool.recipe);
 			itemRecipes = msg.itemRecipes ?? [];
 			potionRecipes = msg.potionRecipes ?? [];
-			equipmentRecipes = [...armourRecipes, ...weaponRecipes];
+			consumables = new Set(msg.consumables);
+			equipmentRecipes = [...armourRecipes, ...weaponRecipes, ...(msg.tools ?? [])];
+			if (msg.woodenSword) equipmentRecipes.push(msg.woodenSword);
 			tooltips = [...equipmentRecipes, ...itemRecipes, ...potionRecipes];
 			shopCurrency = msg.shopCurrency;
 			attackCooldown = msg.attackCooldown ?? attackCooldown;
@@ -756,6 +823,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 				if (msg.maxHealth !== undefined) player.maxHealth = msg.maxHealth;
 				if (msg.baseMaxHealth !== undefined) player.baseMaxHealth = msg.baseMaxHealth;
 				if (msg.armour) applyArmour(player, msg.armour);
+				if (msg.activeSlot) player.activeSlot = msg.activeSlot;
 				if (msg.mapX !== undefined) player.mapX = Number(msg.mapX);
 				if (msg.mapY !== undefined) player.mapY = Number(msg.mapY);
 				if (msg.action === "walk" || msg.action === "idle") player.isMoving = msg.action === "walk";
@@ -954,7 +1022,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 			const smelting = msg.type === "smelting";
 			const recipes = smelting
 				? { Ingots: Object.values(msg.recipes).flat() }
-				: { Weapons: weaponRecipes, Armour: armourRecipes, Items: itemRecipes };
+				: { Weapons: weaponRecipes, Tools: toolRecipes, Armour: armourRecipes, Items: itemRecipes };
 			crafting = {
 				x: msg.x, y: msg.y, smelting, recipes, buttons: [],
 				tab: smelting ? "Ingots" : "Armour", scroll: 0
@@ -1428,6 +1496,7 @@ export function startGame({ userId, token, logout, saveAppearance }) {
 		drawHUD(currentPlayer);
 
 		customiser.checkDistance();
+		if (showHotbar()) drawHotbar(hotbar, currentPlayer.activeSlot);
 		const menuOpen = customiser.open || crafting || inInventory || inSellInventory || inPauseMenu;
 		if (currentPlayer.interactionPrompt && !menuOpen && !isTyping && !mobileKeyboardVisible) {
 			drawInteractionPrompt(currentPlayer.interactionPrompt, isMobile);

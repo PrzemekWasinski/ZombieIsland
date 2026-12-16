@@ -1,4 +1,4 @@
-import { equipmentRecipes } from "./armour.js";
+import { axes, equipmentRecipes, toolRecipes, woodenPickaxe, woodenSword } from "./armour.js";
 
 export const itemRecipes = [
     { name: "Bone Dust", recipe: { Bone: 1 } },
@@ -89,7 +89,11 @@ export const items = {
     }
 };
 
-const products = [...Object.values(smeltingRecipes).flat(), ...itemRecipes, ...equipmentRecipes, ...potionRecipes];
+for (const gear of [woodenSword, woodenPickaxe, ...axes]) {
+    items[gear.name] = { consumable: false, value: 0 };
+}
+
+const products = [...Object.values(smeltingRecipes).flat(), ...itemRecipes, ...equipmentRecipes, ...toolRecipes, ...potionRecipes];
 for (const product of products) {
     if (items[product.name]) {
         product.healthRestore = items[product.name].healthRestore;

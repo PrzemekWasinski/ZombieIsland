@@ -1,7 +1,7 @@
 import { shops, shopCurrency } from "../config/shop.js";
 import { config } from "../config/config.js";
 import { objectsByTile, players, getNextDropID, getNextEnemyID } from "./state.js";
-import { equipmentRecipes } from "../config/armour.js";
+import { equipmentRecipes, toolRecipes, equippableItems, woodenSword, woodenPickaxe } from "../config/armour.js";
 import { getItemValue, itemRecipes, potionRecipes, smeltingRecipes } from "../config/items.js";
 
 const size = config.TILE_SIZE;
@@ -331,10 +331,44 @@ export function deleteItem(name, playerID, supabase, amount = 1) {
 	return changeItem(name, playerID, supabase, -amount);
 }
 
+export async function restoreEquipment(inventory, saved, playerID, supabase) {
+	const equipped = {};
+	for (const entry of equippableItems) {
+		if (saved?.[entry.slot] === entry.name && inventory[entry.name]?.itemAmount > 0) {
+			equipped[entry.slot] = entry.name;
+		}
+	}
+	for (const { name, slot } of [woodenSword, woodenPickaxe]) {
+		if (equipped[slot]) continue;
+		if (!inventory[name]?.itemAmount) {
+			if (!await saveItem(name, playerID, supabase)) return null;
+			inventory[name] = { itemName: name, itemAmount: 1 };
+		}
+		equipped[slot] = name;
+	}
+	return equipped;
+}
+
+export function attackStats(player, now) {
+	const name = player.armour[player.activeSlot];
+	const gear = equippableItems.find(entry => entry.name === name);
+	const pickaxe = Boolean(gear?.pickaxe);
+	const bonus = player.effects.strength > now ? 3 : 0;
+	const damage = player.damage + (gear?.damage ?? 0) + bonus;
+	return {
+		pickaxe,
+		damage: Math.ceil(pickaxe ? damage / 2 : damage),
+		objectDamage: pickaxe ? gear.miningPower : 3
+	};
+}
+
 export function changeArmour(player, name, equip) {
-	const recipe = equipmentRecipes.find(entry => entry.name === name);
+	const recipe = equippableItems.find(entry => entry.name === name);
 	if (!recipe || busyInventories.has(player)) return false;
 
+	const required = recipe.slot === "weapon" || recipe.slot === "tool";
+	if (required && !equip) return false;
+	if (recipe.slot === "tool" && !recipe.pickaxe) return false;
 	const current = player.armour[recipe.slot];
 	const item = player.inventory[name];
 	if (!item) return false;
@@ -353,7 +387,7 @@ export function changeArmour(player, name, equip) {
 	player.armour[recipe.slot] = equip ? name : null;
 	const worn = equipmentRecipes.filter(entry => player.armour[entry.slot] === entry.name);
 	player.maxHealth = player.baseMaxHealth + worn.reduce((sum, entry) => sum + (entry.maxHealth ?? 0), 0);
-	if (recipe.slot === "weapon") player.weaponDamage = equip ? recipe.damage : 0;
+	if (required) player.activeSlot = recipe.slot;
 	player.health = Math.min(player.health, player.maxHealth);
 	player.healthChanged = true;
 	player.armourChanged = true;
@@ -365,7 +399,7 @@ export const busyInventories = new WeakSet();
 export async function craftItem(player, name, supabase, station, max) {
 	let recipes;
 	if (station?.shop === shops.POTION_SHOP) recipes = potionRecipes;
-	else if (station?.crafting) recipes = [...equipmentRecipes, ...itemRecipes];
+	else if (station?.crafting) recipes = [...equipmentRecipes, ...toolRecipes, ...itemRecipes];
 	else if (station?.smelting) recipes = Object.values(smeltingRecipes).flat();
 	else return { error: "Move closer to the station" };
 	const item = recipes.find(entry => entry.name === name);
@@ -481,7 +515,20 @@ export function spawnEnemy(enemies, PASSABLE_TILES, MAP, enemyID, TILE_SIZE, bio
 	return enemyID;
 }
 
-export function getAttackObject(player, map) {
+export function rollObjectDrops(object, oldHealth, stats) {
+    const { dropRolls, possibleDrops } = stats;
+    const before = Math.floor((object.maxHealth - oldHealth) * dropRolls / object.maxHealth);
+    const after = Math.floor((object.maxHealth - object.health) * dropRolls / object.maxHealth);
+    const rewards = [];
+    for (let roll = before; roll < after; roll++) {
+        for (const drop of possibleDrops) {
+            if (Math.random() * 100 < drop.chance) rewards.push(drop);
+        }
+    }
+    return rewards;
+}
+
+export function getAttackObject(player, map, pickaxe) {
     const reach = size * 1.2;
     const width = map[0].length;
     let target = null;
@@ -489,6 +536,7 @@ export function getAttackObject(player, map) {
         for (let x = player.mapX - 1; x <= player.mapX + 1; x++) {
             const object = objectsByTile.get(y * width + x);
             if (!object || object.health <= 0) continue;
+            if (object.location.includes("_ROCK_") !== pickaxe) continue;
             if (Math.abs(player.pixelX - object.pixelX) >= reach) continue;
             if (Math.abs(player.pixelY - object.pixelY) >= reach) continue;
             if (!target || object.id < target.id) target = object;

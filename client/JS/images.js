@@ -313,34 +313,15 @@ export const boatSprite = {
 export const slotImages = {};
 export const equipmentSlots = [
     { label: "Weapon", layer: "weapon", placeholder: "sword" },
-    { label: "Tool", placeholder: "tool" },
+    { label: "Tool", layer: "tool", placeholder: "tool" },
     { label: "Chestplate", layer: "top", placeholder: "chestplate" },
     { label: "Leggings", layer: "trousers", placeholder: "leggings" },
     { label: "Boots", layer: "boots", placeholder: "boots" }
 ];
 
-function ingotIcon(light, face, side) {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" shape-rendering="crispEdges">
-        <path fill="#201925" d="M2 16L8 8H26L31 15V21L24 26H2Z"/>
-        <path fill="${light}" d="M5 16L9 10H25L21 16Z"/>
-        <path fill="${face}" d="M4 17H21L23 24H4Z"/>
-        <path fill="${side}" d="M22 16L26 11L29 16V20L24 23Z"/>
-        <path fill="#fff" opacity=".75" d="M10 11H17L15 13H8ZM5 17H10V18H5Z"/>
-        <path fill="#160f23" opacity=".25" d="M4 22H22V24H4Z"/>
-    </svg>`;
-    return "data:image/svg+xml," + encodeURIComponent(svg);
-}
-
 export const itemImages = {
-    "Copper Ingot": ingotIcon("#ffca89", "#d97849", "#884335"),
-    "Tin Ingot": ingotIcon("#e4e5d5", "#a2aaa4", "#576368"),
-    "Iron Ingot": ingotIcon("#b6a8a2", "#76686a", "#433941"),
-    "Silver Ingot": ingotIcon("#ffffff", "#cadff3", "#728da9"),
-    "Cobalt Ingot": ingotIcon("#82bdff", "#4262ce", "#243979"),
-    "Platinum Ingot": ingotIcon("#fff6ff", "#d8bfea", "#896eab"),
-    "Titanium Ingot": ingotIcon("#b7c9ff", "#7585ae", "#453b76"),
-    "Mithril Ingot": ingotIcon("#befff0", "#39d7bd", "#148486"),
-
+	"Wooden Sword": "../assets/items/placeholders/sword.png",
+	"Wooden Pickaxe": "../assets/items/placeholders/tool.png",
 	"Bone Sword": "../assets/items/weapons/bone-sword.png",
 	"Bone": "../assets/items/ingredients/bone.png",
 	"Binding": "../assets/items/ingredients/binding.png",
@@ -414,9 +395,12 @@ function itemPlaceholder(name) {
 
 for (const metal of ["Copper", "Tin", "Iron", "Silver", "Cobalt", "Platinum", "Titanium", "Mithril"]) {
     const prefix = metal.toLowerCase();
+    itemImages[metal + " Ingot"] = "../assets/items/ingots/" + prefix + "-ingot.png";
     for (const piece of ["Chestplate", "Leggings", "Boots"]) {
         itemImages[metal + " " + piece] = "../assets/items/armour-icons/" + prefix + "-" + piece.toLowerCase() + ".png";
     }
+    itemImages[metal + " Axe"] = "../assets/items/tools/" + prefix + "-axe.png";
+    itemImages[metal + " Pickaxe"] = "../assets/items/tools/" + prefix + "-pickaxe.png";
     itemImages[metal + " Sword"] = "../assets/items/weapons/" + prefix + "-sword.png";
 }
 

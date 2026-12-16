@@ -52,7 +52,7 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
                         pixelX: player.pixelX, pixelY: player.pixelY,
                         targetX: player.pixelX, targetY: player.pixelY,
                         health: player.health, maxHealth: player.maxHealth, armour: player.armour, appearance: player.appearance,
-                        direction: player.direction, action: player.action, inBoat: player.inBoat,
+                        direction: player.direction, action: player.action, inBoat: player.inBoat, activeSlot: player.activeSlot,
                         messages: player.messages, isTyping: player.isTyping,
                         knockbackFacing: player.knockback?.facing
                     }
@@ -147,21 +147,6 @@ export function startGame(wss, TILE_SIZE, VISIBLE_TILES_X, VISIBLE_TILES_Y, PASS
             const object = objects[id];
             const loc = object.location;
             objectData[loc]--;
-
-            for (let i = 0; i < OBJECT_SPAWNS[loc].objectStats.possibleDrops.length; i++) {
-                let possibleDrop = OBJECT_SPAWNS[loc].objectStats.possibleDrops[i]
-                const rolls = possibleDrop.roll || 1;
-
-                // Roll multiple times based on the roll property
-                for (let r = 0; r < rolls; r++) {
-                    const rand = Math.floor(Math.random() * 100) + 1;
-                    if (rand <= possibleDrop.chance) {
-                        const dropID = getNextDropID();
-                        spawnDrop(possibleDrop, object.pixelX, object.pixelY, dropID, drops, TILE_SIZE);
-                        newDrops.add(dropID); // Track new drop
-                    }
-                }
-            }
 
             occupiedTiles.delete(object.mapY * MAP[0].length + object.mapX);
             delete objects[id];

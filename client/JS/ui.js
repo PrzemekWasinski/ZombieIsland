@@ -96,12 +96,20 @@ export function drawMenuFrame(x, y, w, h, theme = "market") {
     }
 }
 
-export function drawSlot(x, y, occupied, highlighted, equipment = false) {
-    const rim = highlighted ? brass : equipment ? timber : iron;
+export function drawSlot(x, y, occupied, highlighted, equipment = false, hotbar = false) {
+    const rim = highlighted || hotbar ? brass : equipment ? timber : iron;
     bevel(x, y, 80, 80, rim);
     block(x + 5, y + 5, 70, 69, ink);
     block(x + 7, y + 10, 66, 62, occupied ? "#443336" : "#21191f");
-    block(x + 7, y + 70, 66, 2, highlighted ? brass[2] : "#604443");
+    if (hotbar && !highlighted) block(x + 7, y + 10, 66, 62, occupied ? "#523b27" : "#38281c");
+    block(x + 7, y + 70, 66, 2, highlighted || hotbar ? brass[2] : "#604443");
+    if (highlighted && hotbar) {
+        ctx.save();
+        ctx.strokeStyle = "#fff7c2";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x + 2, y + 2, 76, 76);
+        ctx.restore();
+    }
 }
 
 const buttons = {

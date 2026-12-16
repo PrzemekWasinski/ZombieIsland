@@ -1,11 +1,11 @@
 import { WebSocketServer } from "ws";
 import http from "http";
 import { createClient } from "@supabase/supabase-js";
-import { inCombatRange, startKnockback, getInteraction, placeBoat, changeBoatState, broadcast, updateStats, getMap, deleteItem, broadcastToNearby, getAttackObject, getNearbyObjects, sendNearbyDrops, saveProgress, spawnDrop, saveItem, exchangeItems, changeArmour, craftItem, busyInventories, stackAmount } from "../game/functions.js";
+import { inCombatRange, startKnockback, getInteraction, placeBoat, changeBoatState, broadcast, updateStats, getMap, deleteItem, broadcastToNearby, getAttackObject, getNearbyObjects, sendNearbyDrops, saveProgress, spawnDrop, saveItem, exchangeItems, changeArmour, restoreEquipment, attackStats, rollObjectDrops, craftItem, busyInventories, stackAmount } from "../game/functions.js";
 import { players, enemies, getNextId, objectsByTile, destroyedObjects, drops, getNextDropID } from "../game/state.js";
 import { startGame } from "../game/game.js";
 import { shops, shopCurrency } from "../config/shop.js";
-import { armourRecipes, weaponRecipes, equipmentRecipes } from "../config/armour.js";
+import { armourRecipes, weaponRecipes, tools, woodenSword } from "../config/armour.js";
 import { items, itemRecipes, potionRecipes, smeltingRecipes, isConsumable, getHealthRestore, getItemValue } from "../config/items.js";
 
 function readAppearance(value) {
@@ -35,6 +35,7 @@ function sendInventoryUpdate(player, droppedStack, armour) {
 		inventory: player.inventory,
 		droppedStack,
 		armour,
+		activeSlot: player.activeSlot,
 		baseMaxHealth: player.baseMaxHealth,
 		speed: player.speed,
 		damage: player.damage
@@ -116,7 +117,7 @@ export async function startWebSocket(config, url, apiKey) {
 
 					//Create and store the player object
 					let inventory = {};
-					const { data: inv, invError } = await supabase
+					const { data: inv, error: invError } = await supabase
 						.from("InventoryItems")
 						.select("*")
 						.eq("playerID", ws.userId);
@@ -142,6 +143,8 @@ export async function startWebSocket(config, url, apiKey) {
 						inventory.Gold = { itemName: "Gold", itemAmount: legacyGold };
 					}
 
+					const equipped = await restoreEquipment(inventory, data.armour, ws.userId, supabase);
+					if (!equipped || ws.readyState !== 1) return ws.close();
 					players[id] = {
 						id,
 						ws, //Attach websocket connection
@@ -156,7 +159,7 @@ export async function startWebSocket(config, url, apiKey) {
 						maxHealth: characterData.maxHealth,
 						baseMaxHealth: characterData.maxHealth,
 						armour: {},
-						weaponDamage: 0,
+						activeSlot: "weapon",
 						effects: {},
 						appearance: readAppearance(userData.user.user_metadata?.appearance),
 						damage: characterData.damage,
@@ -183,9 +186,8 @@ export async function startWebSocket(config, url, apiKey) {
 					};
 
 					const joining = players[id];
-					for (const recipe of equipmentRecipes) {
-						if (data.armour?.[recipe.slot] === recipe.name) changeArmour(joining, recipe.name, true);
-					}
+					for (const name of Object.values(equipped)) changeArmour(joining, name, true);
+					joining.activeSlot = "weapon";
 					joining.health = Math.min(characterData.health, joining.maxHealth);
 					if (players[id].inBoat) placeBoat(players[id], MAP);
 					const serializableNewPlayer = getSerializablePlayer(players[id]);
@@ -196,6 +198,9 @@ export async function startWebSocket(config, url, apiKey) {
 						type: "init",
 						armourRecipes,
 						weaponRecipes,
+						tools,
+						woodenSword,
+						consumables: Object.keys(items).filter(isConsumable),
 						itemRecipes,
 						potionRecipes,
 						shopCurrency,
@@ -249,6 +254,12 @@ export async function startWebSocket(config, url, apiKey) {
 					else if (data.dir === "right") { 
 						player.movingRight = data.pressed; 
 					}
+					else if (data.dir === "selectGear" && data.pressed) {
+						if (data.slot !== "weapon" && data.slot !== "tool") return;
+						if (!player.armour[data.slot]) return;
+						player.activeSlot = data.slot;
+						ws.send(JSON.stringify({ type: "update", id: player.id, activeSlot: player.activeSlot }));
+					}
 					else if (data.dir === "attack" && data.pressed) {
 						const currentTime = Date.now();
 
@@ -263,6 +274,7 @@ export async function startWebSocket(config, url, apiKey) {
 						// Broadcast attack to nearby players only (not to attacker - they control their own animation)
 						const attackUpdate = {
 							newSwing: true,
+							activeSlot: player.activeSlot,
 							type: "update",
 							id: player.id,
 							username: player.username,
@@ -276,6 +288,7 @@ export async function startWebSocket(config, url, apiKey) {
 
 						broadcastToNearby(player, attackUpdate, wss, players);
 
+						const { pickaxe, damage, objectDamage } = attackStats(player, currentTime);
 						let attackHit = false;
 
 						for (const enemyID in enemies) {
@@ -284,8 +297,6 @@ export async function startWebSocket(config, url, apiKey) {
 							const enemy = enemies[enemyID];
 							if (inCombatRange(player, enemy, config.PLAYER_ATTACK_RANGE)) {
 								const oldHealth = enemy.health;
-								const bonus = player.effects.strength > currentTime ? 3 : 0;
-								const damage = player.damage + player.weaponDamage + bonus;
 								enemy.health = Math.max(0, enemy.health - damage);
 								
 								//Only broadcast if health actually changed
@@ -317,10 +328,9 @@ export async function startWebSocket(config, url, apiKey) {
 
 						//Attack objects if no enemy was hit
 						if (!attackHit) {
-							const object = getAttackObject(player, MAP);
+							const object = getAttackObject(player, MAP, pickaxe);
 							if (object) {
 								const oldHealth = object.health;
-								const objectDamage = 3;
 								object.health = Math.max(0, object.health - objectDamage);
 								if (object.health === 0) destroyedObjects.add(object.id);
 
@@ -328,45 +338,19 @@ export async function startWebSocket(config, url, apiKey) {
 								if (object.health !== oldHealth) {
 									object.lastHitTime = Date.now(); // Track when object was hit for flash effect
 
-									// Check for random drops when hitting object (not destroyed)
-									if (object.health > 0 && OBJECT_SPAWNS[object.location]) {
-										const possibleDrops = OBJECT_SPAWNS[object.location].objectStats.possibleDrops;
-
-										// Check each possible drop
-										for (let i = 0; i < possibleDrops.length; i++) {
-											const dropData = possibleDrops[i];
-											const rand = Math.floor(Math.random() * 100) + 1; // 1-100
-
-											// If random number is less than chance, spawn the drop
-											if (rand <= dropData.chance) {
-												// Choose random adjacent tile (up, down, left, right)
-												const directions = [
-													{ x: 0, y: -1 },  // Up
-													{ x: 0, y: 1 },   // Down
-													{ x: -1, y: 0 },  // Left
-													{ x: 1, y: 0 }    // Right
-												];
-												const randomDir = directions[Math.floor(Math.random() * directions.length)];
-
-												// Spawn drop on adjacent tile
-												const dropID = getNextDropID();
-												spawnDrop(dropData, object.pixelX, object.pixelY, dropID, drops, TILE_SIZE, randomDir.x, randomDir.y);
-
-												// Broadcast new drop to nearby players
-												const drop = drops[dropID];
-												if (drop) {
-													broadcastToNearby(drop, {
-														type: "drop",
-														id: drop.id,
-														name: drop.name,
-														mapX: drop.mapX,
-														mapY: drop.mapY,
-														pixelX: drop.pixelX,
-														pixelY: drop.pixelY
-													}, wss, players);
-												}
-											}
-										}
+									const stats = OBJECT_SPAWNS[object.location].objectStats;
+									const rewards = rollObjectDrops(object, oldHealth, stats);
+									for (const reward of rewards) {
+										const dropID = getNextDropID();
+										const offsets = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+										const [dx, dy] = object.health === 0 ? [0, 0] : offsets[Math.floor(Math.random() * 4)];
+										spawnDrop(reward, object.pixelX, object.pixelY, dropID, drops, TILE_SIZE, dx, dy);
+										const drop = drops[dropID];
+										broadcastToNearby(drop, {
+											type: "drop", id: drop.id, name: drop.name,
+											mapX: drop.mapX, mapY: drop.mapY,
+											pixelX: drop.pixelX, pixelY: drop.pixelY
+										}, wss, players);
 									}
 
 									broadcastToNearby(object, {
