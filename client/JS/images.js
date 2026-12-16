@@ -310,12 +310,13 @@ export const boatSprite = {
 	path: "../assets/player/boat/boat.png"
 };
 
+export const slotImages = {};
 export const equipmentSlots = [
-    { label: "Weapon", icon: "M3 17h4v-2H5v-2H3v-2h4l9-9h4v4l-9 9v4H9v-2H7v2H5v2H2v-3h1z" },
-    { label: "Tool", icon: "M2 6h3V4h5V2h3v2h4v3h3v4h2v5h-2v-3h-2v-2h-3L5 21H2v-3L12 8V6H7v1H2z" },
-    { label: "Chestplate", layer: "top", icon: "M7 3h3v3h4V3h3v2h4v6h-4v9H7v-9H3V5h4z" },
-    { label: "Leggings", layer: "trousers", icon: "M5 3h14v18h-5V11h-4v10H5z" },
-    { label: "Boots", layer: "boots", icon: "M3 4h7v16H1v-5h2z M14 4h7v11h2v5h-9z" }
+    { label: "Weapon", placeholder: "sword" },
+    { label: "Tool", placeholder: "tool" },
+    { label: "Chestplate", layer: "top", placeholder: "chestplate" },
+    { label: "Leggings", layer: "trousers", placeholder: "leggings" },
+    { label: "Boots", layer: "boots", placeholder: "boots" }
 ];
 
 export const itemImages = {
@@ -362,6 +363,9 @@ export function loadImages(callback) {
 	for (const sprite of Object.values(sprites)) sprite[0] = load(sprite[0]);
 	for (const key in objectImages) objectImages[key] = load(objectImages[key]);
 	for (const sprite of Object.values(playerImages)) sprite[0] = load(sprite[0]);
+	for (const { placeholder } of equipmentSlots) {
+		slotImages[placeholder] = load("../assets/items/placeholders/" + placeholder + ".png");
+	}
 	for (const key in itemImages) itemImages[key] = load(itemImages[key]);
 	boatSprite.image = load(boatSprite.path);
 

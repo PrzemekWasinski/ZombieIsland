@@ -155,7 +155,13 @@ export function createCustomiser(save) {
     dialog.oncancel = event => {
         if (saving) event.preventDefault();
     };
-    dialog.onkeydown = event => event.stopPropagation();
+    dialog.onkeydown = event => {
+        event.stopPropagation();
+        if (saving || event.repeat || event.key.toLowerCase() !== "f") return;
+        if (event.target.matches('input[type="text"]') || event.ctrlKey || event.metaKey || event.altKey) return;
+        event.preventDefault();
+        dialog.close();
+    };
     saveButton.onclick = async () => {
         if (saving || saveButton.disabled) return;
         saving = true;

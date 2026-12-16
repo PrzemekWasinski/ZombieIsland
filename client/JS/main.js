@@ -151,6 +151,10 @@ document.getElementById('login-button').onclick = async () => {
 	startGame({
 		userId,
 		token,
+		async logout() {
+			const { error } = await supabase.auth.signOut({ scope: "local" });
+			if (error) throw error;
+		},
 		async saveAppearance(appearance) {
 			const { error } = await supabase.auth.updateUser({ data: { appearance } });
 			if (error) throw error;

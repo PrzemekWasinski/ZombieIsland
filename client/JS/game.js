@@ -2,12 +2,12 @@ import { createCustomiser } from "./customise.js";
 import { drawButton, drawClose } from "./ui.js";
 import { equipmentSlots, DEFAULT_EQUIPMENT, loadImages, sprites, playerImages } from "./images.js";
 import {
-	setGameFont, drawGameText, drawControls, drawArmourTooltip, drawCrafting, applyCameraZoom, drawDamageNumbers, drawMap, drawPlayer, drawPlayerNames, drawEnemy, drawDrop, drawObject, menuCloseButton, drawInventory, drawDraggedItem, isNearby,
+	setGameFont, drawGameText, drawPauseMenu, drawArmourTooltip, drawCrafting, applyCameraZoom, drawDamageNumbers, drawMap, drawPlayer, drawPlayerNames, drawEnemy, drawDrop, drawObject, menuCloseButton, drawInventory, drawDraggedItem, isNearby,
 	drawInteractionPrompt, drawHUD, drawShopInventory, drawChatBox, drawPickupNotifications, drawChatToggleButton,
 	getWorldTime, drawWorldLighting, drawMinimap, drawMobileChatBox, drawMobileKeyboard
 } from "./functions.js"
 
-export function startGame({ userId, token, saveAppearance }) {
+export function startGame({ userId, token, logout, saveAppearance }) {
 	/////////////////////////////////
 	/// SERVER CONFIGURATION HERE ///	
 	/////////////////////////////////
@@ -55,6 +55,7 @@ export function startGame({ userId, token, saveAppearance }) {
 	canvas.addEventListener('mousedown', (e) => {
 		// Only handle left mouse button (button 0)
 		if (e.button === 0) {
+			if (inPauseMenu) return handlePauseClick(e);
 			mouseLeftX = (e.clientX - rect.left) * scaleX;
 			mouseLeftY = (e.clientY - rect.top) * scaleY;
 			if (closeMenuAt(e) || handleCraftingInput(e)) return;
@@ -73,6 +74,7 @@ export function startGame({ userId, token, saveAppearance }) {
 
 	canvas.addEventListener('touchstart', (e) => {
 		e.preventDefault();
+		if (inPauseMenu) return handlePauseClick(e.changedTouches[0]);
 		for (let i = 0; i < e.changedTouches.length; i++) {
 			const touch = e.changedTouches[i];
 			if (closeMenuAt(touch) || handleCraftingInput(touch) || beginItemDrag(touch, touch.identifier)) continue;
@@ -254,7 +256,38 @@ export function startGame({ userId, token, saveAppearance }) {
 	}
 	let inShopInventory = false;
 	let inSellInventory = false;
-	let inControlsMenu = false;
+	let inPauseMenu = false;
+	let pauseButtons = null;
+	let loggingOut = false;
+
+	function releaseInputs() {
+		mouseLeftClicked = false;
+		activeTouches.clear();
+		for (const key of Object.keys(keysHeld)) {
+			if (!keysHeld[key]) continue;
+			keysHeld[key] = false;
+			socket.send(JSON.stringify({ type: "keydown", dir: key, pressed: false, playerID: userId }));
+		}
+	}
+
+	async function handlePauseClick(event) {
+		if (!pauseButtons || loggingOut) return;
+		const { x, y } = itemPointer(event);
+		const inside = button => x >= button.x && x < button.x + button.width &&
+			y >= button.y && y < button.y + button.height;
+		if (inside(pauseButtons.resume)) inPauseMenu = false;
+		if (inside(pauseButtons.logout)) {
+			loggingOut = true;
+			try {
+				await logout();
+				window.location.href = "/";
+			} catch {
+				loggingOut = false;
+				window.alert("Could not log out. Please try again.");
+			}
+		}
+	}
+
 	let chatBoxVisible = true;
 	let minimapVisible = true;
 
@@ -843,14 +876,9 @@ export function startGame({ userId, token, saveAppearance }) {
 		} else if (msg.type === "appearance") {
 			if (players[msg.id]) players[msg.id].appearance = msg.appearance;
 		} else if (msg.type === "customise") {
-			inInventory = inShopInventory = inSellInventory = inControlsMenu = false;
+			inInventory = inShopInventory = inSellInventory = inPauseMenu = false;
 			crafting = drag = null;
-			activeTouches.clear();
-			for (const key of Object.keys(keysHeld)) {
-				if (!keysHeld[key]) continue;
-				keysHeld[key] = false;
-				socket.send(JSON.stringify({ type: "keydown", dir: key, pressed: false, playerID: userId }));
-			}
+			releaseInputs();
 			customiser.show(players[playerId], msg);
 		} else if (msg.type === "crafting") {
 			inInventory = false;
@@ -903,10 +931,8 @@ export function startGame({ userId, token, saveAppearance }) {
 		"d": {"key": "right", "direction": "right", "action": "walk"}, 
 		"D": {"key": "right", "direction": "right", "action": "walk"}, 
 		" ": {"key": "attack", "direction": "current", "action": "attack"}, 
-		"e": {"key": "interact", "direction": "current", "action": "idle"}, 
-		"E": {"key": "interact", "direction": "current", "action": "idle"}, 
-		"i": {"key": "inventory", "direction": "current", "action": "idle"}, 
-		"I": {"key": "inventory", "direction": "current", "action": "idle"},
+		"f": {"key": "interact", "direction": "current", "action": "idle"}, 
+		"F": {"key": "interact", "direction": "current", "action": "idle"}
 	};
 
 	let isTyping = false;
@@ -937,7 +963,12 @@ export function startGame({ userId, token, saveAppearance }) {
 		setTyping(false);
 	}
 
-	let interactKeyBlocked = false; // Flag to prevent E from reopening shop
+	function closeShop() {
+		shopInventory = {};
+		inShopInventory = false;
+		inSellInventory = false;
+		shopPosition = null;
+	}
 
 	// Detect if on mobile device (force mobile for testing or use device detection)
 	const isMobile = window.innerWidth <= 768 || // Mobile screen size
@@ -952,40 +983,26 @@ export function startGame({ userId, token, saveAppearance }) {
 
 	window.addEventListener("keydown", (e) => {
 		if (customiser.open) return;
+		if (inPauseMenu) {
+			if (!loggingOut && !e.repeat && e.key === "Escape") inPauseMenu = false;
+			e.stopImmediatePropagation();
+			return;
+		}
 		if (e.repeat && (e.key === "Escape" || controls[e.key]?.key === "interact")) return;
 
-		if (crafting && !isTyping && (e.key === "Escape" || e.key.toLowerCase() === "e")) {
+		if (crafting && !isTyping && (e.key === "Escape" || controls[e.key]?.key === "interact")) {
 			crafting = null;
 			e.stopImmediatePropagation();
 			return;
 		}
 
-		// Close controls menu on any key press when open
-		if (inControlsMenu) {
-			inControlsMenu = false;
-			return; // Stop processing to prevent reopening the menu
-		}
 
-		// Close shop/sell inventory on any key press when open
-		if (inShopInventory) {
-			shopInventory = {};
-			inShopInventory = false;
-			shopPosition = null;
-			// Block only the interact key if E was pressed
-			if (e.key === "e" || e.key === "E") {
-				interactKeyBlocked = true;
-				setTimeout(() => { interactKeyBlocked = false; }, 10);
+		if (inShopInventory || inSellInventory) {
+			closeShop();
+			if (controls[e.key]?.key === "interact") {
+				e.stopImmediatePropagation();
+				return;
 			}
-			// Don't return - let the key event continue to second handler for movement
-		} else if (inSellInventory) {
-			inSellInventory = false;
-			shopPosition = null;
-			// Block only the interact key if E was pressed
-			if (e.key === "e" || e.key === "E") {
-				interactKeyBlocked = true;
-				setTimeout(() => { interactKeyBlocked = false; }, 10);
-			}
-			// Don't return - let the key event continue to second handler for movement
 		}
 
 		if (!isTyping && (e.key === "t" || e.key === "T")) {
@@ -1006,8 +1023,11 @@ export function startGame({ userId, token, saveAppearance }) {
 				drag = null;
 				return;
 			}
-			inControlsMenu = true;
-		} else if ("i" === e.key) {
+			releaseInputs();
+			pauseButtons = null;
+			inPauseMenu = true;
+		} else if (!e.repeat && e.key.toLowerCase() === "e") {
+			drag = null;
 			crafting = null;
 			inInventory = !inInventory;
 		} 
@@ -1019,8 +1039,7 @@ export function startGame({ userId, token, saveAppearance }) {
 		// Don't process controls if typing or player not ready
 		if (!control || isTyping || !playerId || !players[playerId]) return;
 
-		// Block only interact key if shop just closed
-		if (interactKeyBlocked && control.key === "interact") return;
+		if (control.key === "interact" && event.repeat) return;
 
 		const key = control.key;
 		const player = players[playerId];
@@ -1390,7 +1409,7 @@ export function startGame({ userId, token, saveAppearance }) {
 		drawHUD(currentPlayer);
 
 		customiser.checkDistance();
-		const menuOpen = customiser.open || crafting || inInventory || inShopInventory || inSellInventory || inControlsMenu;
+		const menuOpen = customiser.open || crafting || inInventory || inShopInventory || inSellInventory || inPauseMenu;
 		if (currentPlayer.interactionPrompt && !menuOpen && !isTyping && !mobileKeyboardVisible) {
 			drawInteractionPrompt(currentPlayer.interactionPrompt, isMobile);
 		}
@@ -1483,16 +1502,9 @@ export function startGame({ userId, token, saveAppearance }) {
 					// Button just pressed
 					keysHeld[btn.key] = true;
 
-					// Close shop/sell inventory when any mobile button is pressed (except inventory button)
-					if (btn.key !== "inventory") {
-						if (inShopInventory) {
-							shopInventory = {};
-							inShopInventory = false;
-							shopPosition = null;
-						} else if (inSellInventory) {
-							inSellInventory = false;
-							shopPosition = null;
-						}
+					if (btn.key !== "inventory" && (inShopInventory || inSellInventory)) {
+						closeShop();
+						if (btn.key === "interact") continue;
 					}
 
 					// Handle inventory button specially (don't send to server)
@@ -1564,53 +1576,21 @@ export function startGame({ userId, token, saveAppearance }) {
 				drawMobileButton(leftButton, "←", "left");
 				drawMobileButton(rightButton, "→", "right");
 				drawMobileButton(attackButton, "⚔", "attack", "close");
-				drawMobileButton(interactButton, "E", "interact", "craft");
+				drawMobileButton(interactButton, "F", "interact", "craft");
 			}
-			drawMobileButton(inventoryButton, "I", "inventory");
+			drawMobileButton(inventoryButton, "E", "inventory");
 		}
 
 		// Draw minimap
 		const minimapButtons = drawMinimap(currentPlayer, minimapImage, minimapVisible, isMobile, worldTime);
 
-		// Draw controls menu (after chat and minimap so overlay covers them)
-		let logoutButton = null;
-		if (inControlsMenu) {
-			// Draw semi-transparent overlay over everything
-			ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
-			ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-			drawControls();
-
-			// Draw logout button in top left (bigger size)
-			const buttonWidth = 150;
-			const buttonHeight = 50;
-			const buttonX = 20;
-			const buttonY = 20;
-
-			drawButton(buttonX, buttonY, buttonWidth, buttonHeight, "close");
-			// Button text
-			ctx.fillStyle = "white";
-			setGameFont(18);
-			ctx.textAlign = "center";
-			ctx.textBaseline = "middle";
-			drawGameText("Logout", buttonX + buttonWidth / 2, buttonY + buttonHeight / 2);
-
-			logoutButton = { x: buttonX, y: buttonY, width: buttonWidth, height: buttonHeight };
+		if (inPauseMenu) {
+			pauseButtons = drawPauseMenu(currentPlayer, minimapImage, worldTime, loggingOut);
+			requestAnimationFrame(draw);
+			return;
 		}
 
 		if (mouseLeftClicked) {
-			//Handle logout button click
-			if (logoutButton && inControlsMenu) {
-				if (mouseLeftX >= logoutButton.x &&
-					mouseLeftX <= logoutButton.x + logoutButton.width &&
-					mouseLeftY >= logoutButton.y &&
-					mouseLeftY <= logoutButton.y + logoutButton.height) {
-					// Redirect to login page
-					window.location.href = "/";
-					mouseLeftClicked = false;
-				}
-			}
-
 			//Handle chat close button click
 			if (chatCloseButton && chatBoxVisible) {
 				if (mouseLeftX >= chatCloseButton.closeButtonX &&

@@ -1,6 +1,6 @@
 import { bodySheet, hairSheet } from "./appearance.js";
 import { drawMenuFrame, drawPanel, drawSlot, drawButton, drawClose } from "./ui.js";
-import { armourLayers, tileImages, objectImages, playerImages, getEquipmentImage, getWeaponImage, itemImages, boatSprite } from "./images.js";
+import { armourLayers, tileImages, objectImages, playerImages, getEquipmentImage, getWeaponImage, slotImages, itemImages, boatSprite } from "./images.js";
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -24,43 +24,120 @@ export function drawGameText(text, x, y, maxWidth = canvas.width) {
     ctx.restore();
 }
 
-export function drawControls() {
-    const bindings = [
-        ["W A S D", "Move"],
-        ["Space or left click", "Attack"],
-        ["E", "Use a shop, station or boat"],
-        ["I", "Open inventory"],
-        ["Left click on item", "Use, buy or sell"],
-        ["T", "Open chat"],
-        ["Enter", "Send message"],
-        ["Esc", "Open controls or cancel chat"]
-    ];
-    const left = halfCanvasWidth - 360;
-    const top = halfCanvasHeight - 300;
+function drawWorldMap(player, mapImage, minimapX, minimapY, minimapWidth, minimapHeight) {
+    // Draw map image
+    if (mapImage && mapImage.naturalWidth) {
+        ctx.drawImage(mapImage, minimapX, minimapY, minimapWidth, minimapHeight);
+    }
+
+    // Calculate player position on minimap
+    const mapTilesWidth = 2500;
+    const mapTilesHeight = 1750;
+
+    const playerMinimapX = minimapX + (player.mapX / mapTilesWidth) * minimapWidth;
+    const playerMinimapY = minimapY + (player.mapY / mapTilesHeight) * minimapHeight;
+
+    // Draw player indicator (pulsing dot)
+    const time = Date.now() / 1000;
+    const pulseSize = 3 + Math.sin(time * 4) * 1.5;
+
+    // Outer glow
+    ctx.fillStyle = "rgba(255, 215, 0, 0.4)";
+    ctx.beginPath();
+    ctx.arc(playerMinimapX, playerMinimapY, pulseSize + 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Player dot
+    ctx.fillStyle = "#FFD700";
+    ctx.beginPath();
+    ctx.arc(playerMinimapX, playerMinimapY, pulseSize, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Draw border around player dot
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.8)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+}
+
+const bindings = [
+    ["W A S D", "Move"],
+    ["Space / Click", "Attack"],
+    ["F", "Interact"],
+    ["E", "Inventory"],
+    ["Click item", "Use, buy or sell"],
+    ["Drag item", "Move or equip"],
+    ["T", "Open chat"],
+    ["Enter", "Send message"],
+    ["Esc", "Menu or cancel"]
+];
+
+export function drawPauseMenu(player, mapImage, worldTime, loggingOut) {
+    const left = Math.round(halfCanvasWidth - 780);
+    const top = Math.round(halfCanvasHeight - 434);
+    const side = left + 1056;
+    const width = 472;
     ctx.save();
-    drawMenuFrame(left, top, 720, 600);
+    ctx.fillStyle = "rgba(10, 8, 16, 0.74)";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    drawMenuFrame(left, top, 1560, 868);
     ctx.textBaseline = "middle";
     ctx.textAlign = "center";
-    ctx.fillStyle = "#FFD700";
-    setGameFont(30);
-    drawGameText("Controls", halfCanvasWidth, top + 32);
-    setGameFont(23);
-    for (let i = 0; i < bindings.length; i++) {
-        const [key, action] = bindings[i];
-        const y = top + 104 + i * 59;
-        drawButton(left + 40, y - 22, 248, 44);
-        ctx.textAlign = "center";
-        ctx.fillStyle = "#FFD700";
-        drawGameText(key, left + 164, y);
-        ctx.textAlign = "left";
-        ctx.fillStyle = "white";
-        drawGameText(action, left + 322, y);
-    }
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#ddd";
-    setGameFont(18);
-    drawGameText("Press any key to close", halfCanvasWidth, top + 565);
+    ctx.fillStyle = "#ffe192";
+    setGameFont(32);
+    drawGameText("World Map", halfCanvasWidth, top + 32);
+
+    drawPanel(left + 26, top + 76, 1016, 716);
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.translate(left + 34, top + 84);
+    ctx.scale(2, 2);
+    ctx.beginPath();
+    ctx.rect(0, 0, 500, 350);
+    ctx.clip();
+    drawWorldMap(player, mapImage, 0, 0, 500, 350);
     ctx.restore();
+
+    drawButton(left + 34, top + 802, 664, 36, "disabled");
+    ctx.fillStyle = "#ffd700";
+    ctx.fillRect(left + 50, top + 814, 12, 12);
+    ctx.textAlign = "left";
+    setGameFont(21);
+    drawGameText("You are here", left + 74, top + 820);
+    ctx.fillStyle = "#fff0cb";
+    drawGameText("X " + player.mapX + "    Y " + player.mapY, left + 374, top + 820);
+    drawWorldClock(worldTime, left + 710, top + 802, 324);
+
+    drawPanel(side, top + 76, width, 614);
+    drawButton(side, top + 76, width, 54, "active");
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ffe192";
+    setGameFont(26);
+    drawGameText("Controls", side + width / 2, top + 103);
+    setGameFont(22);
+    bindings.forEach(([key, action], i) => {
+        const y = top + 167 + i * 60;
+        drawButton(side + 18, y - 22, 184, 44);
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#ffe192";
+        drawGameText(key, side + 110, y, 166);
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#fff0cb";
+        drawGameText(action, side + 222, y, 232);
+    });
+
+    function button(y, label, style) {
+        drawButton(side, y, width, 60, style);
+        ctx.textAlign = "center";
+        ctx.fillStyle = "white";
+        setGameFont(26);
+        drawGameText(label, side + width / 2, y + 30);
+        return { x: side, y, width, height: 60 };
+    }
+    const resume = button(top + 706, "Resume", "craft");
+    const logout = button(top + 778, loggingOut ? "Logging out..." : "Log out", "close");
+    ctx.restore();
+    return { resume, logout };
 }
 
 const hitFlashDuration = 150;
@@ -736,18 +813,14 @@ function drawEquipmentSlots(x, y, equipmentSlots, drag) {
         slot.x = x;
         slot.y = top;
         drawSlot(x, top, slot.stack, drag?.active && drag.target === slot, true);
-        if (!slot.shape) slot.shape = new Path2D(slot.icon);
-        ctx.save();
-        ctx.translate(x + 16, top + 16);
-        ctx.scale(2, 2);
-        ctx.fillStyle = "#89754e";
-        ctx.fill(slot.shape);
-        ctx.restore();
-        const icon = itemImages[slot.stack?.itemName];
-        if (icon?.naturalWidth && !(drag?.active && drag.source === slot)) {
-            ctx.fillStyle = "#443336";
-            ctx.fillRect(x + 7, top + 10, 66, 60);
+        const dragging = drag?.active && drag.source === slot;
+        const empty = !slot.stack || dragging;
+        const icon = empty ? slotImages[slot.placeholder] : itemImages[slot.stack.itemName];
+        if (icon?.naturalWidth) {
+            ctx.save();
+            if (empty) ctx.globalAlpha *= 0.55;
             ctx.drawImage(icon, x + 8, top + 8, 64, 64);
+            ctx.restore();
         }
         ctx.fillStyle = "#ffe4a4";
         drawGameText(slot.label, x + 92, top + 40);
@@ -1022,7 +1095,7 @@ export function drawShopInventory(inventory, shopName, currency, balance) {
 }
 
 export function drawInteractionPrompt(prompt, isMobile) {
-    const message = (isMobile ? "Tap E to " : "Press E to ") + prompt;
+    const message = (isMobile ? "Tap F to " : "Press F to ") + prompt;
     ctx.save();
     setGameFont(26);
     ctx.textAlign = "center";
@@ -1565,39 +1638,7 @@ export function drawMinimap(player, mapImage, isVisible, isMobile, worldTime) {
         closeButtonSize = 0;
     }
 
-    // Draw map image
-    if (mapImage && mapImage.complete) {
-        ctx.drawImage(mapImage, minimapX, minimapY, minimapWidth, minimapHeight);
-    }
-
-    // Calculate player position on minimap
-    // Map is 2500x1750 tiles, image is 500x350 pixels, minimap is 250x175
-    const mapTilesWidth = 2500;
-    const mapTilesHeight = 1750;
-
-    const playerMinimapX = minimapX + (player.mapX / mapTilesWidth) * minimapWidth;
-    const playerMinimapY = minimapY + (player.mapY / mapTilesHeight) * minimapHeight;
-
-    // Draw player indicator (pulsing dot)
-    const time = Date.now() / 1000;
-    const pulseSize = 3 + Math.sin(time * 4) * 1.5;
-
-    // Outer glow
-    ctx.fillStyle = "rgba(255, 215, 0, 0.4)";
-    ctx.beginPath();
-    ctx.arc(playerMinimapX, playerMinimapY, pulseSize + 3, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Player dot
-    ctx.fillStyle = "#FFD700";
-    ctx.beginPath();
-    ctx.arc(playerMinimapX, playerMinimapY, pulseSize, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Draw border around player dot
-    ctx.strokeStyle = "rgba(0, 0, 0, 0.8)";
-    ctx.lineWidth = 1;
-    ctx.stroke();
+    drawWorldMap(player, mapImage, minimapX, minimapY, minimapWidth, minimapHeight);
 
     const infoX = minimapX - 8;
     const infoY = minimapY + minimapHeight + 7;
