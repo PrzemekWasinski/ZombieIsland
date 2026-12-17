@@ -1005,7 +1005,7 @@ function drawItemStack(item, x, y, price) {
     drawGameText(item.itemAmount, x + itemSize - 5, countY + 15, badgeWidth - 6);
 
     if (price === undefined) return;
-    const label = price > 0 ? price + "G" : "No sale";
+    const label = price > 0 ? String(price) : "No sale";
     const width = Math.min(itemSize - 4, ctx.measureText(label).width + 10);
     ctx.fillStyle = "rgba(25, 14, 10, 0.92)";
     ctx.fillRect(x + 2, y + itemSize - 22, width, 20);
@@ -1085,19 +1085,22 @@ function itemStats(item, player) {
     return item.description ? [item.description] : [];
 }
 
-function itemCategory(item) {
-    if (item.currency) return "Currency";
-    if (item.slot === "weapon") return "Weapon";
-    if (item.slot === "tool") return "Tool";
-    if (item.slot) return "Armour";
-    if (item.consumable || item.healthRestore || item.effect) return "Consumable";
-    return "Material";
+function itemCategories(item) {
+    const categories = [];
+    if (item.currency) categories.push("Currency");
+    if (item.slot === "weapon") categories.push("Weapon");
+    else if (item.slot === "tool") categories.push("Tool");
+    else if (item.slot) categories.push("Armour");
+    if (item.consumable || item.healthRestore || item.effect) categories.push("Consumable");
+    if (item.material || !categories.length) categories.push("Material");
+    return categories;
 }
 
 export function drawItemTooltip(item, hover, player) {
+    const categories = itemCategories(item);
     const stats = itemStats(item, player);
     const width = item.effect ? 310 : 268;
-    const height = 76 + stats.length * 24;
+    const height = 52 + (categories.length + stats.length) * 24;
     const x = hover.x + width + 16 < canvas.width ? hover.x + 16 : hover.x - width - 16;
     const y = hover.y > height + 12 ? hover.y - height - 12 : hover.y + 12;
     ctx.save();
@@ -1108,10 +1111,12 @@ export function drawItemTooltip(item, hover, player) {
     ctx.fillStyle = "#ffd76b";
     drawGameText(item.name, x + 14, y + 23, width - 28);
     ctx.fillStyle = "#d6dde8";
-    drawGameText(itemCategory(item), x + 14, y + 50, width - 28);
+    categories.forEach((category, index) => {
+        drawGameText(category, x + 14, y + 50 + index * 24, width - 28);
+    });
     ctx.fillStyle = "#a6efae";
     stats.forEach((stat, index) => {
-        drawGameText(stat, x + 14, y + 76 + index * 24, width - 28);
+        drawGameText(stat, x + 14, y + 52 + (categories.length + index) * 24, width - 28);
     });
     ctx.restore();
 }

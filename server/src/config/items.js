@@ -42,7 +42,7 @@ export const items = {
     "Glacier Cap": { consumable: true, healthRestore: 24, value: 12 },
     "Frostberry": { consumable: true, healthRestore: 28, value: 14 },
 
-    "Healing Herb": { consumable: false, value: 3 },
+    "Healing Herb": { consumable: true, healthRestore: 6, value: 3 },
     "Bone": { consumable: false, value: 4 },
     "Sun Petal": { consumable: false, value: 7 },
     "Ember Gel": { consumable: false, value: 9 },
@@ -110,6 +110,19 @@ for (const product of products) {
         effect: product.effect,
         value
     };
+}
+
+const ingredients = new Set();
+for (const product of products) {
+    for (const name of Object.keys(product.recipe)) {
+        if (name !== "Gold") ingredients.add(name);
+    }
+}
+
+export const materials = [...ingredients];
+export const healingAmounts = {};
+for (const [name, item] of Object.entries(items)) {
+    if (item.healthRestore) healingAmounts[name] = item.healthRestore;
 }
 
 // Helper function to check if an item is consumable

@@ -112,7 +112,7 @@ export function startGame({ userId, token, logout, saveAppearance, guest = false
 	let itemRecipes = [];
 	let potionRecipes = [];
 	let equipmentRecipes = [];
-	let tooltips = [];
+	const tooltips = new Map();
 	const gear = equipmentSlots.map(slot => ({ ...slot, equipped: true, stack: null }));
 	let hover = null;
 	let returnSlot = null;
@@ -577,8 +577,19 @@ export function startGame({ userId, token, logout, saveAppearance, guest = false
 			consumables = new Set(msg.consumables);
 			equipmentRecipes = [...armourRecipes, ...weaponRecipes, ...(msg.tools ?? [])];
 			if (msg.woodenSword) equipmentRecipes.push(msg.woodenSword);
-			tooltips = [...equipmentRecipes, ...itemRecipes, ...potionRecipes];
 			shopCurrency = msg.shopCurrency;
+			const materials = new Set(msg.materials);
+			for (const entry of [...equipmentRecipes, ...itemRecipes, ...potionRecipes]) {
+				entry.material = materials.has(entry.name);
+				tooltips.set(entry.name, entry);
+			}
+			for (const name of consumables) {
+				if (tooltips.has(name)) continue;
+				tooltips.set(name, {
+					name, consumable: true, material: materials.has(name),
+					healthRestore: msg.healingAmounts?.[name]
+				});
+			}
 			chatLimit = msg.chatLimit ?? chatLimit;
 			attackCooldown = msg.attackCooldown ?? attackCooldown;
 			if (msg.serverTime !== undefined) serverTimeOffset = msg.serverTime - Date.now();
@@ -1473,8 +1484,8 @@ export function startGame({ userId, token, logout, saveAppearance, guest = false
 				name = item?.itemName;
 			}
 			if (name) {
-				const entry = tooltips.find(recipe => recipe.name === name);
-				drawItemTooltip(entry ?? { name, consumable: consumables.has(name), currency: name === shopCurrency }, hover, currentPlayer);
+				const entry = tooltips.get(name);
+				drawItemTooltip(entry ?? { name, currency: name === shopCurrency }, hover, currentPlayer);
 			}
 		}
 		if (inInventory && drag?.active) drawDraggedItem(drag.source.stack, drag);

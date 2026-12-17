@@ -6,7 +6,7 @@ import { players, enemies, getNextId, objectsByTile, destroyedObjects, drops, ge
 import { startGame } from "../game/game.js";
 import { shops, shopCurrency } from "../config/shop.js";
 import { armourRecipes, weaponRecipes, tools, woodenSword } from "../config/armour.js";
-import { items, itemRecipes, potionRecipes, smeltingRecipes, isConsumable, getHealthRestore, getItemValue } from "../config/items.js";
+import { items, materials, healingAmounts, itemRecipes, potionRecipes, smeltingRecipes, isConsumable, getHealthRestore, getItemValue } from "../config/items.js";
 
 function readAppearance(value) {
 	if (!value || !Number.isInteger(value.style) || value.style < 0 || value.style > 4) return null;
@@ -235,6 +235,8 @@ export async function startWebSocket(config, url, apiKey) {
 						tools,
 						woodenSword,
 						consumables: Object.keys(items).filter(isConsumable),
+						materials,
+						healingAmounts,
 						itemRecipes,
 						potionRecipes,
 						shopCurrency,
